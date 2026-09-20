@@ -1,9 +1,11 @@
 import express, { Request, Response, NextFunction } from 'express'
+import cors from 'cors'
 import { labRouter } from "./domain/lab/lab.routes"
 import { logger } from './logger'
 
 export const app = express()
 
+app.use(cors())
 app.use(express.json())
 
 app.get('/health', (_req: Request, res: Response) => {

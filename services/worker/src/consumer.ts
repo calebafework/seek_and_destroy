@@ -4,7 +4,8 @@ import { config } from './config'
 import { logger } from './logger'
 import { JobMessage } from '@vulnlab/shared'
 import { handleDeploy } from './handlers/deploy'
-
+import { handleReset } from './handlers/reset'
+import { handleDestroy } from './handlers/destroy'
 
 async function start(): Promise<void> {
     try {
@@ -27,6 +28,10 @@ async function start(): Promise<void> {
 
             if (content.jobType === 'lab.deploy') {
                 await handleDeploy(content)
+            } else if (content.jobType === 'lab.reset') {
+                await handleReset(content)
+            } else if (content.jobType === 'lab.destroy') {
+                await handleDestroy(content)
             }
 
             channel.ack(msg)

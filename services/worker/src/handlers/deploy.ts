@@ -2,6 +2,7 @@ import Dockerode from "dockerode"
 import { Lab } from "../lab.model"
 import { logger } from "../logger"
 import { JobMessage } from "@vulnlab/shared"
+import { deployContainer } from "../docker/deployContainer"
 
 export async function handleDeploy(message: JobMessage): Promise<void> {
     // update mongo to deploying

@@ -10,7 +10,7 @@ const VALID_TRANSITIONS: Record<LabStatus, LabStatus[]> = {
     RUNNING: ['RESETTING', 'DESTROYED'],
     RESETTING: ['RUNNING', 'FAILED'],
     DESTROYED: [],
-    FAILED: []
+    FAILED: ['DESTROYED']
 }
 
 export function canTransition(from: LabStatus, to: LabStatus): boolean {
@@ -51,6 +51,33 @@ export async function transitionLab(
     lab.status = to
     if (to === 'RUNNING') lab.startedAt = new Date()
         await lab.save()
+
+    return lab
+}
+
+export async function requestLabAction(
+    labId: string,
+    action: 'lab.reset' | 'lab.destroy'
+): Promise<ILab | null> {
+    const lab = await Lab.findById(labId)
+    if (!lab) return null
+
+    const targetStatus: LabStatus = action === 'lab.reset' ? 'RESETTING' : 'DESTROYED'
+
+    if (!canTransition(lab.status, targetStatus)) {
+        logger.warn({ labId, from: lab.status, action, msg: 'Invalid action rejected' })
+        throw new Error(`Cannot ${action} while lab is ${lab.status}`)
+    }
+
+    const message: JobMessage = {
+        jobType: action,
+        labId: lab._id.toString(),
+        scenarioId: lab.scenarioId,
+        timestamp: new Date().toISOString()
+    }
+
+    publishJob(message)
+    logger.info({ labId, action, msg: 'Job published' })
 
     return lab
 }
