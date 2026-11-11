@@ -1,0 +1,11 @@
+apiVersion: v2
+name: meridian-lab
+description: >-
+  Meridian Bank - an intentionally vulnerable fintech environment for hands-on
+  pentest training (web + API + internal service + Postgres) with a Kubernetes
+  privilege-escalation track. Deploy into a disposable, network-isolated kind
+  cluster ONLY.
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords: [security, training, ctf, vulnerable, kubernetes]

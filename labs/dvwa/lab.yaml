@@ -1,0 +1,31 @@
+# DVWA (Damn Vulnerable Web Application) - the simplest possible vulnlab lab:
+# one public image, one container, nothing to build. It exists to show the
+# minimum a lab needs, and as a smoke test that the worker can pull and run.
+apiVersion: vulnlab.dev/v1
+kind: Lab
+metadata:
+  id: dvwa
+  name: "DVWA"
+  version: 1.0.0
+  difficulty: beginner
+  category: application
+  theme: classic
+  estimatedMinutes: 60
+  summary: >-
+    The classic Damn Vulnerable Web Application. Practice SQL injection, XSS,
+    command injection and file upload attacks against a single PHP app. Log in
+    with admin / password, then click "Create / Reset Database" on the setup page.
+  tags: [sqli, xss, command-injection, file-upload, csrf]
+
+objectives:
+  - {id: setup,  name: "Log in and create the database from the setup page", points: 5}
+  - {id: sqli,   name: "Dump the users table with SQL injection",            points: 15}
+  - {id: xss,    name: "Execute a stored XSS payload in the guestbook",      points: 10}
+  - {id: cmdi,   name: "Get command execution via the Command Injection module", points: 15}
+
+docker:
+  services:
+    - name: dvwa
+      image: vulnerables/web-dvwa:latest
+      memoryMb: 512
+      expose: {port: 80, protocol: http, label: "DVWA"}

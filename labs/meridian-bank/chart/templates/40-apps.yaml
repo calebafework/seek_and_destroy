@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: ledger, namespace: {{ .Values.namespace }}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: ledger}}
+  template:
+    metadata: {labels: {app: ledger}}
+    spec:
+      serviceAccountName: ledger-sa      # VULN: over-permissioned SA (see rbac)
+      containers:
+        - name: ledger
+          image: "{{ .Values.registry }}/ledger:{{ .Values.tag }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports: [{containerPort: 9000}]
+          # VULN: secrets injected as plain env, dumped by /internal/config.
+          envFrom: [{secretRef: {name: meridian-secrets}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: ledger, namespace: {{ .Values.namespace }}}
+spec:                                    # ClusterIP: NOT reachable from outside
+  selector: {app: ledger}
+  ports: [{port: 9000, targetPort: 9000}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: api, namespace: {{ .Values.namespace }}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: api}}
+  template:
+    metadata: {labels: {app: api}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: api
+          image: "{{ .Values.registry }}/api:{{ .Values.tag }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports: [{containerPort: 8080}]
+          env:
+            - {name: PGHOST, value: postgres}
+            - {name: LEDGER_URL, value: "http://ledger:9000"}
+          envFrom: [{secretRef: {name: meridian-secrets}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: api, namespace: {{ .Values.namespace }}}
+spec:
+  selector: {app: api}
+  ports: [{port: 8080, targetPort: 8080}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web, namespace: {{ .Values.namespace }}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: web}}
+  template:
+    metadata: {labels: {app: web}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: web
+          image: "{{ .Values.registry }}/web:{{ .Values.tag }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports: [{containerPort: 3000}]
+          env: [{name: API_URL, value: "http://api:8080"}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: web, namespace: {{ .Values.namespace }}}
+spec:
+  type: NodePort
+  selector: {app: web}
+  ports: [{port: 3000, targetPort: 3000, nodePort: {{ .Values.web.nodePort }}}]

@@ -1,0 +1,11 @@
+# Keep the control-plane image builds small: they only need packages/ and services/.
+**/node_modules
+**/dist
+.git
+.env
+labs
+lab_1
+lab_2
+_to_delete
+frontend
+docs

@@ -1,34 +1,67 @@
+# vulnlab control plane. `docker compose up --build`, then open http://localhost:3000
+#
+# Every published port is bound to 127.0.0.1: MongoDB and RabbitMQ run without
+# authentication, and the labs are deliberately vulnerable, so none of this
+# should be reachable from your network.
 services:
+  frontend:
+    image: nginx:alpine
+    ports:
+      - "127.0.0.1:3000:80"
+    volumes:
+      - ./frontend/static:/usr/share/nginx/html:ro
+    restart: unless-stopped
+
   orchestrator:
     build:
       context: .
       dockerfile: infra/docker/orchestrator.Dockerfile
     ports:
-      - "4000:4000"
+      - "127.0.0.1:4000:4000"
     env_file:
       - .env
+    environment:
+      LABS_DIR: /app/labs
+    volumes:
+      # The lab registry. Read-only: the control plane only ever reads lab.yaml files.
+      - ./labs:/app/labs:ro
     restart: on-failure
     depends_on:
       mongo:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+
   worker:
     build:
       context: .
       dockerfile: infra/docker/worker.Dockerfile
     env_file:
       - .env
+    environment:
+      LABS_DIR: /app/labs
+      # How the worker reaches the Docker daemon that runs the labs.
+      # Docker Desktop (Windows/macOS) default: TCP on host.docker.internal.
+      # Linux/macOS native: use docker-compose.socket.yml (see README).
+      VULNLAB_DOCKER_HOST: ${VULNLAB_DOCKER_HOST:-tcp://host.docker.internal:2375}
+      LAB_BIND_ADDRESS: ${LAB_BIND_ADDRESS:-127.0.0.1}
+      FORCE_REBUILD: ${FORCE_REBUILD:-false}
+    # Lets `host.docker.internal` resolve on Linux too (Docker Desktop has it already).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./labs:/app/labs:ro
+    restart: on-failure
     depends_on:
       mongo:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
-    restart: on-failure
+
   mongo:
     image: mongo:7
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
     volumes:
       - mongo_data:/data/db
     healthcheck:
@@ -40,8 +73,8 @@ services:
   rabbitmq:
     image: rabbitmq:3-management
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "ping"]
       interval: 10s

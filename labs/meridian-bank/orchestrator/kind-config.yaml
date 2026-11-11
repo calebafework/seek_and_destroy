@@ -1,0 +1,13 @@
+# Per-session kind cluster: single node, loopback-bound ingress, resource-capped.
+# The Worker templates a unique NodePort->host port per session to avoid clashes.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+  apiServerAddress: "127.0.0.1"   # API server not reachable off-host
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 30080       # web NodePort
+        hostPort: 30080
+        listenAddress: "127.0.0.1" # bind loopback only; front with a per-user proxy
+        protocol: TCP

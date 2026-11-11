@@ -1,0 +1,19 @@
+name: lab-smoke
+on:
+  push: { paths: ["app/**", "chart/**", "orchestrator/**", "lab.yaml"] }
+  pull_request:
+  workflow_dispatch:
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "18" }
+      - uses: helm/kind-action@v1          # provides docker + a kind cluster host
+        with: { install_only: true }
+      - uses: azure/setup-helm@v4
+      - name: install jq
+        run: sudo apt-get update && sudo apt-get install -y jq
+      - name: smoke test
+        run: bash orchestrator/smoke-test.sh

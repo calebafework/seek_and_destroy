@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Meridian &middot; Personal Banking</title>
+<style>
+  :root{--bg:#0b1020;--panel:#141b2e;--line:#233049;--accent:#3b82f6;--good:#22c55e;--muted:#8ba0c4;--text:#e8eefc}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:ui-sans-serif,system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text)}
+  header{display:flex;align-items:center;justify-content:space-between;padding:16px 28px;border-bottom:1px solid var(--line);background:#0d1424}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.3px}
+  .dot{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,var(--accent),#22d3ee)}
+  main{max-width:960px;margin:0 auto;padding:28px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px;margin-bottom:18px}
+  input,textarea,button{font:inherit}
+  input,textarea{width:100%;padding:11px 12px;border-radius:9px;border:1px solid var(--line);background:#0e1526;color:var(--text);margin-top:6px}
+  label{font-size:13px;color:var(--muted)}
+  button{background:var(--accent);color:#fff;border:0;padding:11px 16px;border-radius:9px;cursor:pointer;font-weight:600}
+  button.ghost{background:transparent;border:1px solid var(--line);color:var(--text)}
+  .row{display:flex;gap:12px;flex-wrap:wrap}
+  .row>*{flex:1;min-width:160px}
+  .bal{font-size:34px;font-weight:700}
+  .muted{color:var(--muted);font-size:13px}
+  .tx{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}
+  .neg{color:#f87171}.pos{color:var(--good)}
+  .tag{display:inline-block;font-size:11px;padding:2px 8px;border-radius:999px;background:#1e293b;color:var(--muted);margin-left:8px}
+  .hidden{display:none}
+  h3{margin:0 0 12px}
+  .ticket{border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px;background:#0e1526}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><div class="dot"></div> Meridian</div>
+  <div id="who" class="muted"></div>
+</header>
+<main>
+  <!-- login -->
+  <div id="login" class="card" style="max-width:420px;margin:60px auto">
+    <h3>Sign in</h3>
+    <label>Username<input id="u" autocomplete="off" value="" /></label>
+    <label style="display:block;margin-top:10px">Password<input id="p" type="password" /></label>
+    <div style="margin-top:16px"><button onclick="login()">Sign in</button></div>
+    <p id="err" class="muted" style="color:#f87171"></p>
+    <p class="muted" style="margin-top:14px">Demo customer: <code>casey / hunter2</code></p>
+  </div>
+
+  <!-- app -->
+  <div id="app" class="hidden">
+    <div class="card">
+      <div class="muted">Available balance <span id="acctTag" class="tag"></span></div>
+      <div class="bal" id="bal">--</div>
+      <div class="row" style="margin-top:16px">
+        <div><label>To account<input id="to" placeholder="e.g. 1002"/></label></div>
+        <div><label>Amount<input id="amt" placeholder="50.00"/></label></div>
+        <div style="display:flex;align-items:flex-end"><button onclick="transfer()">Send money</button></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Recent activity</h3>
+      <div id="tx"></div>
+    </div>
+
+    <div class="card">
+      <h3>Support</h3>
+      <p class="muted">Open a ticket and our agents will review it.</p>
+      <label>Subject<input id="subj"/></label>
+      <label style="display:block;margin-top:10px">Message<textarea id="msg" rows="3"></textarea></label>
+      <div style="margin-top:12px"><button onclick="openTicket()">Submit ticket</button></div>
+    </div>
+
+    <!-- support/admin only -->
+    <div id="inbox" class="card hidden">
+      <h3>Agent inbox <span class="tag">staff</span></h3>
+      <div id="tickets"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+let token = null, me = null;
+const $ = id => document.getElementById(id);
+async function api(pathname, opts={}) {
+  const r = await fetch('/api'+pathname, Object.assign({
+    headers: Object.assign({'content-type':'application/json'}, token?{authorization:'Bearer '+token}:{})
+  }, opts));
+  return r.json();
+}
+async function login(){
+  const res = await api('/login',{method:'POST',body:JSON.stringify({username:$('u').value,password:$('p').value})});
+  if(res.token){ token=res.token; me=res.user; boot(); }
+  else $('err').textContent = res.error || 'login failed';
+}
+function boot(){
+  $('login').classList.add('hidden'); $('app').classList.remove('hidden');
+  $('who').textContent = me.username+' ('+me.role+')';
+  loadAccount(); 
+  if(['support','admin'].includes(me.role)){ $('inbox').classList.remove('hidden'); loadInbox(); }
+}
+async function loadAccount(){
+  $('acctTag').textContent = '#'+me.account_id;
+  const a = await api('/accounts/'+me.account_id);
+  $('bal').textContent = a.balance!=null ? '$'+Number(a.balance).toLocaleString() : '--';
+  const txs = await api('/accounts/'+me.account_id+'/transactions');
+  $('tx').innerHTML = (txs||[]).map(t=>
+    `<div class="tx"><span>${t.memo}</span><span class="${t.amount<0?'neg':'pos'}">${t.amount<0?'-':'+'}$${Math.abs(t.amount)}</span></div>`
+  ).join('') || '<p class="muted">No activity.</p>';
+}
+async function transfer(){
+  await api('/transfer',{method:'POST',body:JSON.stringify({from:me.account_id,to:$('to').value,amount:Number($('amt').value)})});
+  loadAccount();
+}
+async function openTicket(){
+  await api('/support/tickets',{method:'POST',body:JSON.stringify({subject:$('subj').value,body:$('msg').value})});
+  $('subj').value=''; $('msg').value=''; alert('Ticket submitted.');
+}
+async function loadInbox(){
+  const tickets = await api('/support/tickets');
+  // VULN: stored XSS sink - ticket.body rendered as raw HTML in a staff session.
+  $('tickets').innerHTML = (tickets||[]).map(t=>
+    `<div class="ticket"><strong>${t.subject}</strong><div class="muted">from user ${t.user_id}</div><div>${t.body}</div></div>`
+  ).join('') || '<p class="muted">Inbox empty.</p>';
+}
+</script>
+</body>
+</html>

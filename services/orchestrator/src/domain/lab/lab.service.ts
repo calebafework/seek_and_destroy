@@ -7,10 +7,19 @@ import { logger } from '../../logger'
 const VALID_TRANSITIONS: Record<LabStatus, LabStatus[]> = {
     PENDING: ['DEPLOYING', 'FAILED'],
     DEPLOYING: ['RUNNING', 'FAILED'],
-    RUNNING: ['RESETTING', 'DESTROYED'],
+    RUNNING: ['RESETTING', 'DESTROYING'],
     RESETTING: ['RUNNING', 'FAILED'],
+    DESTROYING: ['DESTROYED', 'FAILED'],
     DESTROYED: [],
-    FAILED: ['DESTROYED']
+    FAILED: ['DESTROYING']
+}
+
+/** A request that conflicts with the lab's current state (maps to HTTP 409). */
+export class LabConflictError extends Error {
+    constructor(message: string) {
+        super(message)
+        this.name = 'LabConflictError'
+    }
 }
 
 export function canTransition(from: LabStatus, to: LabStatus): boolean {
@@ -35,6 +44,10 @@ export async function createLab(scenarioId: string): Promise<ILab> {
 
 export async function getLabById(LabId: string): Promise<ILab | null> {
     return Lab.findById(LabId)
+}
+
+export async function listActiveLabs(): Promise<ILab[]> {
+    return Lab.find({ status: { $ne: 'DESTROYED' } }).sort({ createdAt: -1 }).limit(50)
 }
 
 export async function transitionLab(
@@ -62,11 +75,25 @@ export async function requestLabAction(
     const lab = await Lab.findById(labId)
     if (!lab) return null
 
-    const targetStatus: LabStatus = action === 'lab.reset' ? 'RESETTING' : 'DESTROYED'
+    const targetStatus: LabStatus = action === 'lab.reset' ? 'RESETTING' : 'DESTROYING'
 
     if (!canTransition(lab.status, targetStatus)) {
         logger.warn({ labId, from: lab.status, action, msg: 'Invalid action rejected' })
-        throw new Error(`Cannot ${action} while lab is ${lab.status}`)
+        throw new LabConflictError(`Cannot ${action} while lab is ${lab.status}`)
+    }
+
+    // Flip the status NOW, and only if it is still what we just read. That makes
+    // the API's answer truthful (the lab really is RESETTING), stops a double
+    // click from queueing two jobs (the second request sees RESETTING and is
+    // rejected), and lets the dashboard watch the transition happen.
+    const previous = lab.status
+    const updated = await Lab.findOneAndUpdate(
+        { _id: labId, status: previous },
+        { status: targetStatus },
+        { new: true }
+    )
+    if (!updated) {
+        throw new LabConflictError(`Cannot ${action}: the lab's state just changed, try again`)
     }
 
     const message: JobMessage = {
@@ -76,8 +103,15 @@ export async function requestLabAction(
         timestamp: new Date().toISOString()
     }
 
-    publishJob(message)
+    try {
+        publishJob(message)
+    } catch (err) {
+        // The job never reached the queue: restore the status so the lab is not
+        // left stuck in a transitional state nothing will ever finish.
+        await Lab.findByIdAndUpdate(labId, { status: previous })
+        throw err
+    }
     logger.info({ labId, action, msg: 'Job published' })
 
-    return lab
+    return updated
 }

@@ -15,7 +15,8 @@
     "uuid": "^9.0.0",
     "@vulnlab/shared": "*",
     "dockerode": "^4.0.0",
-    "zod": "^3.22.0"
+    "zod": "^3.22.0",
+    "tar-fs": "^2.1.1"
   },
   "devDependencies": {
     "@types/dockerode": "^3.3.0",

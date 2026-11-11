@@ -1,5 +1,5 @@
 node_modules/
 dist/
 .env
-EOF
 packages/shared/dist/
+_to_delete/

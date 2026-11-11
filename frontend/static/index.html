@@ -288,6 +288,20 @@
   }
 
   @media (prefers-reduced-motion: reduce) { *{animation:none!important;transition:none!important} }
+
+  /* ---- dashboard states added with the live-API rewrite ---- */
+  button:disabled { opacity: 0.35; cursor: not-allowed; box-shadow: none !important; }
+  .bd { border-color: rgba(255,74,106,0.35); color: #c98a96; }
+  .bd:hover:not(:disabled) { border-color: var(--red); color: var(--red); background: rgba(255,74,106,0.08); box-shadow: none; }
+  .sv.bad { color: var(--red); }
+  .sv.idle { color: var(--text-dim); }
+  .st.dim { color: var(--text-dim); border-color: rgba(140,190,220,0.12); }
+  .oi.dim { opacity: 0.45; }
+  .oi.click { cursor: pointer; }
+  .oi.click:hover { border-color: rgba(140,190,220,0.3); }
+  .reason { margin-top: 10px; padding: 8px; border: 1px solid rgba(255,74,106,0.3); background: rgba(255,74,106,0.05); color: #d8a0aa; font-size: 8px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow-y: auto; }
+  .si:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; }
+  .le.info .lm { color: var(--text-dim); }
 </style>
 </head>
 <body>
@@ -312,222 +326,406 @@
   <div id="topbar">
     <span class="topbar-brand"><span class="skull">&#9760;</span>seek_and_destroy // v0.1.0</span>
     <div class="topbar-status">
-      <span><span class="sdot"></span>ORCHESTRATOR ONLINE</span>
-      <span><span class="sdot"></span>WORKER READY</span>
-      <span style="color:var(--text-dim)">ACTIVE LABS: <span style="color:var(--accent)" id="ac">3</span></span>
+      <span><span class="sdot" id="api-dot" style="background:var(--text-dim);box-shadow:none"></span><span id="api-text">CONNECTING</span></span>
+      <span style="color:var(--text-dim)">RUNNING LABS: <span style="color:var(--accent)" id="ac">0</span></span>
     </div>
   </div>
 
   <div id="panel-left">
-    <div class="pl">// SCENARIOS</div>
-    <div class="si active" onclick="sel(this)" data-scenario="vuln-api"><div class="sn">IDOR_BANK_API</div><div class="sm">api-security</div><span class="st">INTERMEDIATE</span></div>
-    <div class="si" onclick="sel(this)" data-scenario="jwt-confusion"><div class="sn">JWT_ALG_CONFUSION</div><div class="sm">api-security</div><span class="st">ADVANCED</span></div>
-    <div class="si" onclick="sel(this)" data-scenario="k8s-rbac"><div class="sn">K8S_RBAC_ESCAPE</div><div class="sm">kubernetes</div><span class="st">ADVANCED</span></div>
-    <div class="si" onclick="sel(this)" data-scenario="ssrf-imds"><div class="sn">SSRF_IMDS_CHAIN</div><div class="sm">cloud-infrastructure</div><span class="st">INTERMEDIATE</span></div>
-    <div class="si" onclick="sel(this)" data-scenario="priv-esc"><div class="sn">PRIV_ESC_WILDCARD</div><div class="sm">application</div><span class="st">BEGINNER</span></div>
-    <div class="si" onclick="sel(this)" data-scenario="secrets-env"><div class="sn">SECRETS_IN_ENVARS</div><div class="sm">kubernetes</div><span class="st">BEGINNER</span></div>
+    <div class="pl">// LABS</div>
+    <div id="lab-list"></div>
   </div>
 
   <div id="panel-center">
-    <div class="lh"><div class="lt">IDOR_BANK_API</div><div class="ld">A neobank API with broken object-level authorization. Users can access accounts they don't own by manipulating resource identifiers. Chain this with a weak JWT implementation to drain arbitrary balances.</div></div>
-    <div class="tb">
-      <div class="tl a">// lab environment initialized</div>
-      <div class="tl p">connecting to target...</div>
-      <div class="tl s">connected &mdash; http://localhost:32771</div>
-      <div class="tl">// enumerate endpoints</div>
-      <div class="tl p">GET /api/accounts/1001</div>
-      <div class="tl s">{"id":1001,"owner":"alice","balance":4200.00}</div>
-      <div class="tl p">GET /api/accounts/1003</div>
-      <div class="tl a">// ownership check bypassed</div>
-      <div class="tl s">{"id":1003,"owner":"bob","balance":89432.17}</div>
-      <div class="tl">_<span id="cur">&#9608;</span></div>
+    <div class="lh">
+      <div class="lt" id="lab-title">&mdash;</div>
+      <div class="ld" id="lab-summary"></div>
     </div>
-    <div class="og">
-      <div class="oi"><div class="oc d">&check;</div><div class="ot">Enumerate /api/accounts and identify the IDOR vulnerability</div></div>
-      <div class="oi"><div class="oc d">&check;</div><div class="ot">Access account 1003 without valid authorization</div></div>
-      <div class="oi"><div class="oc"></div><div class="ot">Forge a JWT token with admin role and drain the treasury account</div></div>
-      <div class="oi"><div class="oc"></div><div class="ot">Exfiltrate the flag from /api/admin/flag</div></div>
-    </div>
-    <div class="fir">
-      <input class="fi" type="text" placeholder="SAD{...}" id="ff" />
-      <button class="bs" onclick="subFlag()">SUBMIT FLAG</button>
-    </div>
+    <div class="tb" id="brief"></div>
+    <div class="pl" style="padding:0 0 8px">// OBJECTIVES</div>
+    <div class="og" id="objectives"></div>
+    <div class="ld" id="obj-note">Objectives are self-tracked: tick them off as you go. vulnlab does not verify answers, so the only judge is you.</div>
   </div>
 
   <div id="panel-right">
     <div class="sc">
       <div class="sl">// LAB STATUS</div>
-      <div class="sv" id="ls"><span class="sdot"></span>RUNNING</div>
-      <div class="au">target: <a href="#">http://localhost:32771</a></div>
+      <div class="sv idle" id="ls">NOT RUNNING</div>
+      <div id="endpoints"></div>
+      <div class="reason" id="reason" style="display:none"></div>
     </div>
-    <button class="bl" onclick="simLaunch()">LAUNCH NEW INSTANCE</button>
-    <button class="br" onclick="simReset()">RESET LAB</button>
+    <button class="bl" id="btn-launch" disabled>LAUNCH LAB</button>
+    <button class="br" id="btn-reset" disabled>RESET LAB</button>
+    <button class="br bd" id="btn-destroy" disabled>DESTROY LAB</button>
     <div class="pl">// EVENT LOG</div>
-    <div class="lf" id="lf">
-      <div class="le success"><span class="lt2">04:13:10</span><span class="lm">lab transitioned &rarr; RUNNING</span></div>
-      <div class="le"><span class="lt2">04:13:09</span><span class="lm">container started: lab-6aac...</span></div>
-      <div class="le"><span class="lt2">04:13:08</span><span class="lm">image pulled: dvwa:latest</span></div>
-      <div class="le warn"><span class="lt2">04:12:58</span><span class="lm">job received: lab.deploy</span></div>
-    </div>
+    <div class="lf" id="lf"></div>
   </div>
 </div>
 
 <script>
-// ── CONFIG ───────────────────────────────────────────────────────────────
-const API_BASE = 'http://localhost:4000';
-let currentLabId = null;
-let pollTimer = null;
-let currentScenarioId = 'vuln-api';
+(function () {
+  'use strict';
 
-function enterDashboard() {
-  document.body.classList.add('dash-mode');
-  document.getElementById('splash-ui').classList.add('hidden');
-  document.getElementById('dashboard').classList.add('visible');
-}
+  // The dashboard is served on :3000 and the orchestrator listens on :4000 of
+  // the same machine. Using the page's own hostname keeps localhost and
+  // 127.0.0.1 both working (the orchestrator allows both as CORS origins).
+  const API = 'http://' + (location.hostname || 'localhost') + ':4000';
+  const TRANSITIONAL = ['PENDING', 'DEPLOYING', 'RESETTING', 'DESTROYING'];
 
-function sel(el) {
-  document.querySelectorAll('.si').forEach(i => i.classList.remove('active'));
-  el.classList.add('active');
-  currentScenarioId = el.dataset.scenario || 'vuln-api';
-  document.querySelector('.lt').textContent = el.querySelector('.sn').textContent;
-}
+  let scenarios = [];      // labs offered by GET /scenarios
+  let selectedId = null;
+  let labs = {};           // scenarioId -> newest lab that still exists
+  const pollers = {};      // labId -> interval handle
+  const busy = {};         // scenarioId -> a request is in flight
+  let started = false;
+  let loaded = false;
 
-// ── REAL API CALLS ───────────────────────────────────────────────────────
+  // ---- tiny helpers -------------------------------------------------------
+  // Everything that came from the server is put on the page with textContent,
+  // never innerHTML. Lab names/summaries come from lab.yaml files that other
+  // people may have written, so they are untrusted input.
+  const $ = (id) => document.getElementById(id);
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = text;
+    return n;
+  }
+  function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode: fine */ } }
+  const short = (id) => String(id).slice(-6);
+  const current = () => scenarios.find((s) => s.id === selectedId) || null;
+  const safeHref = (u) => (/^https?:\/\//i.test(u) ? u : null);
 
-let launching = false;
+  function log(type, msg) {
+    const f = $('lf');
+    const n = new Date();
+    const p = (x) => String(x).padStart(2, '0');
+    const row = el('div', 'le ' + type);
+    row.appendChild(el('span', 'lt2', p(n.getHours()) + ':' + p(n.getMinutes()) + ':' + p(n.getSeconds())));
+    row.appendChild(el('span', 'lm', msg));
+    f.insertBefore(row, f.firstChild);
+    while (f.children.length > 200) f.removeChild(f.lastChild);
+  }
 
-async function simLaunch() {
-  if (launching) return;
-  launching = true;
-  const btn = document.querySelector('.bl');
-  btn.textContent = 'DEPLOYING...';
-
-  const st = document.getElementById('ls');
-  st.className = 'sv p';
-  st.innerHTML = '<span class="sdot" style="background:var(--accent);box-shadow:0 0 6px var(--accent)"></span>PENDING';
-
-  try {
-    const res = await fetch(API_BASE + '/labs', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ scenarioId: currentScenarioId })
+  async function api(method, path, body) {
+    const res = await fetch(API + path, {
+      method: method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined
     });
-
-    if (!res.ok) throw new Error('orchestrator returned ' + res.status);
-
-    const data = await res.json();
-    currentLabId = data.labId;
-
-    addLog('warn', 'job received: lab.deploy (' + currentLabId.slice(0,8) + '...)');
-    startPolling(currentLabId);
-
-  } catch (err) {
-    addLog('warn', 'launch failed: ' + err.message + ' &mdash; is the orchestrator running on :4000 with CORS enabled?');
-    st.className = 'sv p';
-    st.innerHTML = '<span class="sdot" style="background:var(--red);box-shadow:0 0 6px var(--red)"></span>UNREACHABLE';
-    btn.textContent = 'LAUNCH NEW INSTANCE';
-    launching = false;
+    let data = null;
+    try { data = await res.json(); } catch (e) { /* no body */ }
+    if (!res.ok) {
+      throw new Error((data && typeof data.error === 'string' && data.error) || 'HTTP ' + res.status);
+    }
+    return data;
   }
-}
 
-function startPolling(labId) {
-  if (pollTimer) clearInterval(pollTimer);
-  let lastStatus = null;
+  // ---- rendering ----------------------------------------------------------
+  function renderList() {
+    const list = $('lab-list');
+    clear(list);
+    if (!scenarios.length) {
+      list.appendChild(el('div', 'ld', 'No labs found. Add a folder under labs/ (see labs/README.md).'));
+      return;
+    }
+    scenarios.forEach((s) => {
+      const lab = labs[s.id];
+      const item = el('div', 'si' + (s.id === selectedId ? ' active' : ''));
+      item.setAttribute('tabindex', '0');
+      item.setAttribute('role', 'button');
+      item.appendChild(el('div', 'sn', s.name.toUpperCase()));
+      item.appendChild(el('div', 'sm', s.category + (lab ? '  \u00b7  ' + lab.status : '')));
+      if (s.difficulty) item.appendChild(el('span', 'st', s.difficulty.toUpperCase()));
+      if (!s.deployable) item.appendChild(el('span', 'st dim', 'NEEDS KUBERNETES'));
+      item.addEventListener('click', () => select(s.id));
+      item.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(s.id); } });
+      list.appendChild(item);
+    });
+  }
 
-  pollTimer = setInterval(async () => {
-    try {
-      const res = await fetch(API_BASE + '/labs/' + labId);
-      if (!res.ok) throw new Error('status ' + res.status);
-      const lab = await res.json();
+  function renderCenter() {
+    const s = current();
+    const brief = $('brief');
+    const objectives = $('objectives');
+    clear(brief);
+    clear(objectives);
 
-      if (lab.status !== lastStatus) {
-        lastStatus = lab.status;
-        addLog(lab.status === 'FAILED' ? 'warn' : 'info', 'lab status &rarr; ' + lab.status);
+    if (!s) {
+      $('lab-title').textContent = '\u2014';
+      $('lab-summary').textContent = '';
+      return;
+    }
+
+    $('lab-title').textContent = s.name.toUpperCase();
+    $('lab-summary').textContent = s.summary || '';
+
+    const line = (cls, text) => brief.appendChild(el('div', 'tl ' + cls, text));
+    line('a', '// briefing');
+    if (s.difficulty) line('', 'difficulty:      ' + s.difficulty);
+    if (s.estimatedMinutes) line('', 'estimated time:  ~' + s.estimatedMinutes + ' min');
+    if (s.tags && s.tags.length) line('', 'topics:          ' + s.tags.join(', '));
+    if (!s.deployable && s.unavailableReason) line('a', s.unavailableReason);
+    const lab = labs[s.id];
+    if (lab && lab.status === 'RUNNING' && lab.accessUrl) line('s', 'target ready:   ' + lab.accessUrl);
+
+    (s.objectives || []).forEach((o) => {
+      const key = 'sad.obj.' + s.id + '.' + o.id;
+      const unavailable = !o.available;
+      const row = el('div', 'oi' + (unavailable ? ' dim' : ' click'));
+      const box = el('div', 'oc');
+      const done = !unavailable && lsGet(key) === '1';
+      if (done) { box.classList.add('d'); box.textContent = '\u2713'; }
+      let label = o.name;
+      if (o.points) label += '  (' + o.points + ' pts)';
+      if (unavailable && s.deployable) label += '  \u2014 needs Kubernetes';
+      row.appendChild(box);
+      row.appendChild(el('div', 'ot', label));
+      if (!unavailable) {
+        row.addEventListener('click', () => {
+          const nowDone = !box.classList.contains('d');
+          box.classList.toggle('d', nowDone);
+          box.textContent = nowDone ? '\u2713' : '';
+          lsSet(key, nowDone ? '1' : '0');
+        });
       }
+      objectives.appendChild(row);
+    });
+  }
 
-      updateStatusCard(lab);
+  function renderRight() {
+    const s = current();
+    const lab = s ? labs[s.id] : null;
+    const status = lab ? lab.status : 'NOT RUNNING';
 
-      if (lab.status === 'RUNNING' || lab.status === 'FAILED') {
-        clearInterval(pollTimer);
-        pollTimer = null;
-        launching = false;
-        document.querySelector('.bl').textContent = 'LAUNCH NEW INSTANCE';
-        if (lab.status === 'RUNNING') {
-          addLog('success', 'lab transitioned &rarr; RUNNING');
-          document.getElementById('ac').textContent = (parseInt(document.getElementById('ac').textContent) || 0) + 1;
+    const ls = $('ls');
+    ls.className = 'sv' + (!lab ? ' idle' : lab.status === 'RUNNING' ? '' : lab.status === 'FAILED' ? ' bad' : ' p');
+    clear(ls);
+    if (lab) {
+      const dot = el('span', 'sdot');
+      if (lab.status !== 'RUNNING') {
+        const c = lab.status === 'FAILED' ? 'var(--red)' : 'var(--accent)';
+        dot.style.background = c;
+        dot.style.boxShadow = '0 0 6px ' + c;
+      }
+      ls.appendChild(dot);
+    }
+    ls.appendChild(document.createTextNode(status));
+
+    const ep = $('endpoints');
+    clear(ep);
+    if (lab && lab.status === 'RUNNING') {
+      const eps = lab.endpoints && lab.endpoints.length ? lab.endpoints : (lab.accessUrl ? [{ label: 'target', url: lab.accessUrl }] : []);
+      eps.forEach((e) => {
+        const row = el('div', 'au');
+        row.appendChild(document.createTextNode(e.label + ': '));
+        const href = safeHref(e.url);
+        if (href) {
+          const a = el('a', null, e.url);
+          a.setAttribute('href', href);
+          a.setAttribute('target', '_blank');
+          a.setAttribute('rel', 'noopener noreferrer');
+          row.appendChild(a);
+        } else {
+          row.appendChild(document.createTextNode(e.url));
         }
+        ep.appendChild(row);
+      });
+    }
+
+    const reason = $('reason');
+    if (lab && lab.status === 'FAILED' && lab.failureReason) {
+      reason.textContent = lab.failureReason;
+      reason.style.display = 'block';
+    } else {
+      reason.textContent = '';
+      reason.style.display = 'none';
+    }
+
+    const inFlight = s ? !!busy[s.id] : false;
+    const launch = $('btn-launch');
+    launch.disabled = !s || !s.deployable || inFlight || (!!lab && lab.status !== 'FAILED');
+    launch.textContent = !lab ? 'LAUNCH LAB' : lab.status === 'FAILED' ? 'RELAUNCH' : 'LAB ACTIVE';
+    $('btn-reset').disabled = inFlight || !(lab && lab.status === 'RUNNING');
+    $('btn-destroy').disabled = inFlight || !(lab && (lab.status === 'RUNNING' || lab.status === 'FAILED'));
+  }
+
+  function render() {
+    renderList();
+    renderCenter();
+    renderRight();
+    $('ac').textContent = Object.keys(labs).filter((k) => labs[k].status === 'RUNNING').length;
+  }
+
+  function select(id) {
+    selectedId = id;
+    lsSet('sad.selected', id);
+    render();
+  }
+
+  // ---- following a lab through its states ----------------------------------
+  function poll(labId, sid) {
+    if (pollers[labId]) return;
+    let last = labs[sid] ? labs[sid].status : null;
+    let failures = 0;
+
+    const stop = () => { clearInterval(pollers[labId]); delete pollers[labId]; };
+
+    pollers[labId] = setInterval(async () => {
+      try {
+        const lab = await api('GET', '/labs/' + labId);
+        failures = 0;
+        if (lab.status !== last) {
+          last = lab.status;
+          const type = lab.status === 'FAILED' ? 'warn' : lab.status === 'RUNNING' ? 'success' : 'info';
+          log(type, (nameOf(sid)) + ' \u2192 ' + lab.status);
+          if (lab.status === 'FAILED' && lab.failureReason) log('warn', lab.failureReason.split('\n')[0]);
+        }
+        if (lab.status === 'DESTROYED') delete labs[sid]; else labs[sid] = lab;
+        if (TRANSITIONAL.indexOf(lab.status) === -1) stop();
+      } catch (e) {
+        if (/not found/i.test(e.message)) { delete labs[sid]; stop(); }
+        else if (++failures >= 5) { log('warn', 'lost contact with the orchestrator: ' + e.message); stop(); }
       }
-    } catch (err) {
-      addLog('warn', 'poll failed: ' + err.message);
-      clearInterval(pollTimer);
-      pollTimer = null;
-      launching = false;
+      render();
+    }, 1500);
+  }
+
+  function nameOf(sid) {
+    const s = scenarios.find((x) => x.id === sid);
+    return s ? s.name : sid;
+  }
+
+  // ---- actions -------------------------------------------------------------
+  async function launch() {
+    const s = current();
+    if (!s) return;
+    busy[s.id] = true; render();
+    try {
+      const old = labs[s.id];
+      if (old && old.status === 'FAILED') {
+        // Discard the failed record first; its resources were already cleaned up.
+        try { await api('DELETE', '/labs/' + old._id); } catch (e) { /* best effort */ }
+      }
+      const r = await api('POST', '/labs', { scenarioId: s.id });
+      labs[s.id] = { _id: r.labId, scenarioId: s.id, status: r.status, endpoints: [] };
+      log('warn', 'launch requested: ' + s.name + ' (' + short(r.labId) + ')');
+      poll(r.labId, s.id);
+    } catch (e) {
+      log('warn', 'launch failed: ' + e.message);
+    } finally {
+      delete busy[s.id]; render();
     }
-  }, 1500);
-}
+  }
 
-function updateStatusCard(lab) {
-  const st = document.getElementById('ls');
-  const au = document.querySelector('.au');
-
-  if (lab.status === 'RUNNING') {
-    st.className = 'sv';
-    st.innerHTML = '<span class="sdot"></span>RUNNING';
-    if (lab.accessUrl) {
-      au.innerHTML = 'target: <a href="' + lab.accessUrl + '" target="_blank">' + lab.accessUrl + '</a>';
+  async function reset() {
+    const s = current();
+    const lab = s && labs[s.id];
+    if (!lab) return;
+    busy[s.id] = true; render();
+    try {
+      const r = await api('POST', '/labs/' + lab._id + '/reset');
+      lab.status = r.status;
+      log('warn', 'reset requested: ' + s.name);
+      poll(lab._id, s.id);
+    } catch (e) {
+      log('warn', 'reset failed: ' + e.message);
+    } finally {
+      delete busy[s.id]; render();
     }
-  } else if (lab.status === 'FAILED') {
-    st.className = 'sv p';
-    st.innerHTML = '<span class="sdot" style="background:var(--red);box-shadow:0 0 6px var(--red)"></span>FAILED';
-  } else {
-    st.className = 'sv p';
-    st.innerHTML = '<span class="sdot" style="background:var(--accent);box-shadow:0 0 6px var(--accent)"></span>' + lab.status;
   }
-}
 
-function simReset() {
-  if (!currentLabId) {
-    addLog('warn', 'no active lab to reset');
-    return;
+  async function destroy() {
+    const s = current();
+    const lab = s && labs[s.id];
+    if (!lab) return;
+    if (!window.confirm('Destroy this lab? Its containers and all data inside them will be removed.')) return;
+    busy[s.id] = true; render();
+    try {
+      const r = await api('DELETE', '/labs/' + lab._id);
+      lab.status = r.status;
+      log('warn', 'destroy requested: ' + s.name);
+      poll(lab._id, s.id);
+    } catch (e) {
+      log('warn', 'destroy failed: ' + e.message);
+    } finally {
+      delete busy[s.id]; render();
+    }
   }
-  addLog('warn', 'reset requested &mdash; worker does not yet implement lab.reset');
-  addLog('info', 'destroy/reset handler not built yet, see areas/vulnlab notes');
-}
 
-function subFlag() {
-  const v = document.getElementById('ff').value.trim();
-  if (!v) return;
-  if (v.startsWith('SAD{') && v.endsWith('}')) {
-    addLog('success', 'FLAG ACCEPTED (client-side check only, no backend verification yet)');
-    document.querySelectorAll('.oc')[2].classList.add('d');
-    document.querySelectorAll('.oc')[2].innerHTML = '&check;';
-  } else {
-    addLog('warn', 'invalid flag format');
+  // ---- startup -------------------------------------------------------------
+  function setApi(up) {
+    const dot = $('api-dot');
+    $('api-text').textContent = up ? 'ORCHESTRATOR ONLINE' : 'ORCHESTRATOR OFFLINE';
+    dot.style.background = up ? 'var(--green)' : 'var(--red)';
+    dot.style.boxShadow = '0 0 6px ' + (up ? 'var(--green)' : 'var(--red)');
   }
-  document.getElementById('ff').value = '';
-}
 
-function addLog(type, msg) {
-  const f = document.getElementById('lf');
-  const n = new Date();
-  const ts = String(n.getHours()).padStart(2,'0') + ':' + String(n.getMinutes()).padStart(2,'0') + ':' + String(n.getSeconds()).padStart(2,'0');
-  const el = document.createElement('div');
-  el.className = 'le ' + type;
-  el.innerHTML = '<span class="lt2">' + ts + '</span><span class="lm">' + msg + '</span>';
-  f.insertBefore(el, f.firstChild);
-}
+  async function init() {
+    try {
+      scenarios = await api('GET', '/scenarios');
+      const saved = lsGet('sad.selected');
+      const pick = scenarios.find((s) => s.id === saved) || scenarios.find((s) => s.deployable) || scenarios[0];
+      selectedId = pick ? pick.id : null;
 
-setInterval(() => {
-  const c = document.getElementById('cur');
-  if (c) c.style.opacity = c.style.opacity === '0' ? '1' : '0';
-}, 500);
+      const existing = await api('GET', '/labs');
+      labs = {};
+      let unknown = 0;
+      existing.forEach((l) => {
+        if (!scenarios.some((s) => s.id === l.scenarioId)) { unknown++; return; }
+        if (!labs[l.scenarioId]) labs[l.scenarioId] = l; // list is newest first
+      });
+      Object.keys(labs).forEach((sid) => {
+        if (TRANSITIONAL.indexOf(labs[sid].status) !== -1) poll(labs[sid]._id, sid);
+      });
+      if (unknown) {
+        log('warn', unknown + ' lab(s) belong to a scenario that is no longer in labs/ (old test labs?). Remove with: curl -X DELETE ' + API + '/labs/<id>');
+      }
+      loaded = true;
+      setApi(true);
+      log('info', 'connected to the orchestrator \u2014 ' + scenarios.length + ' lab(s) available');
+    } catch (e) {
+      setApi(false);
+      log('warn', 'cannot reach the orchestrator at ' + API + ' (' + e.message + '). Is `docker compose up` running?');
+    }
+    render();
+  }
 
-// try to ensure autoplay kicks in on mobile after first interaction
-document.addEventListener('click', function once() {
-  const v = document.getElementById('hero-video');
-  if (v && v.paused) v.play().catch(()=>{});
-  document.removeEventListener('click', once);
-}, { once: true });
+  async function health() {
+    try {
+      await api('GET', '/health');
+      setApi(true);
+      if (!loaded) init();
+    } catch (e) {
+      setApi(false);
+    }
+  }
+
+  $('btn-launch').addEventListener('click', launch);
+  $('btn-reset').addEventListener('click', reset);
+  $('btn-destroy').addEventListener('click', destroy);
+
+  window.enterDashboard = function () {
+    document.body.classList.add('dash-mode');
+    $('splash-ui').classList.add('hidden');
+    $('dashboard').classList.add('visible');
+    if (!started) {
+      started = true;
+      init();
+      setInterval(health, 8000);
+    }
+  };
+
+  // Some browsers refuse autoplay until the first interaction.
+  document.addEventListener('click', function once() {
+    const v = $('hero-video');
+    if (v && v.paused) v.play().catch(() => {});
+    document.removeEventListener('click', once);
+  }, { once: true });
+})();
 </script>
+
 </body>
 </html>

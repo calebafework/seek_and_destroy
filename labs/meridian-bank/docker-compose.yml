@@ -1,0 +1,20 @@
+# Quick local smoke test of the APP tier only (no Kubernetes attack surface).
+# For the full lab incl. the K8s escalation track, deploy the Helm chart into
+# a disposable kind cluster (see orchestrator/INTEGRATION.md).
+services:
+  postgres:
+    image: postgres:15-alpine
+    environment: {POSTGRES_USER: meridian, POSTGRES_PASSWORD: meridian, POSTGRES_DB: meridian}
+    volumes: ["./chart/files/seed.sql:/docker-entrypoint-initdb.d/seed.sql:ro"]
+  ledger:
+    build: ./app/ledger
+    environment: {JWT_SECRET: meridian-dev-secret-change-me, PGPASSWORD: meridian}
+  api:
+    build: ./app/api
+    environment: {PGHOST: postgres, LEDGER_URL: http://ledger:9000, JWT_SECRET: meridian-dev-secret-change-me, PGUSER: meridian, PGPASSWORD: meridian, PGDATABASE: meridian}
+    depends_on: [postgres, ledger]
+  web:
+    build: ./app/web
+    environment: {API_URL: http://api:8080}
+    ports: ["8080:3000"]
+    depends_on: [api]

@@ -1,0 +1,29 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Values.namespace }}
+  labels:
+    lab: meridian
+---
+# VULN: sensitive values kept in a Secret AND injected as plain env vars into
+# pods. Once the over-permissioned SA can read secrets, this is the jackpot.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: meridian-secrets
+  namespace: {{ .Values.namespace }}
+type: Opaque
+stringData:
+  JWT_SECRET: {{ .Values.secrets.jwtSecret | quote }}
+  PGUSER: {{ .Values.secrets.pgUser | quote }}
+  PGPASSWORD: {{ .Values.secrets.pgPassword | quote }}
+  PGDATABASE: {{ .Values.secrets.pgDatabase | quote }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: meridian-seed
+  namespace: {{ .Values.namespace }}
+data:
+  seed.sql: |
+{{ .Files.Get "files/seed.sql" | indent 4 }}

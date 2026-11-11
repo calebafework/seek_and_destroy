@@ -1,0 +1,93 @@
+# --- ISOLATION LAYER (defense-in-depth around the per-lab kind cluster) ---
+# The primary isolation boundary is the ephemeral kind cluster itself (separate
+# Docker network, no route to the control plane). These policies harden the
+# in-cluster east-west/egress paths so a fully-owned lab still cannot phone home
+# to Mongo/RabbitMQ/Elasticsearch/API, while still permitting the intra-cluster
+# paths the intended attack chain needs (api -> ledger, api -> k8s API).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: {{ .Values.namespace }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# DNS is required for service discovery.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: {{ .Values.namespace }}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {}
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+---
+# web <-> api, and inbound from outside to web (NodePort).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web
+  namespace: {{ .Values.namespace }}
+spec:
+  podSelector: {matchLabels: {app: web}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - {}                       # web is the intended entry point
+  egress:
+    - to: [{podSelector: {matchLabels: {app: api}}}]
+      ports: [{protocol: TCP, port: 8080}]
+---
+# api -> ledger (SSRF target), api -> postgres, api -> kube API (intended SSRF
+# escalation path). NOTE: no blanket internet egress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api
+  namespace: {{ .Values.namespace }}
+spec:
+  podSelector: {matchLabels: {app: api}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: web}}}]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: ledger}}}]
+      ports: [{protocol: TCP, port: 9000}]
+    - to: [{podSelector: {matchLabels: {app: postgres}}}]
+      ports: [{protocol: TCP, port: 5432}]
+    # kube API server (kubernetes.default) lives in the default namespace.
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: default}}}]
+      ports: [{protocol: TCP, port: 443}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ledger
+  namespace: {{ .Values.namespace }}
+spec:
+  podSelector: {matchLabels: {app: ledger}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: api}}}]
+  egress:
+    # ledger legitimately needs the kube API for the intended escalation lab.
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: default}}}]
+      ports: [{protocol: TCP, port: 443}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres
+  namespace: {{ .Values.namespace }}
+spec:
+  podSelector: {matchLabels: {app: postgres}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: api}}}]
+      ports: [{protocol: TCP, port: 5432}]

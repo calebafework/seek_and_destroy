@@ -1,0 +1,178 @@
+# =============================================================================
+# lab.yaml - contract between a lab bundle and the vulnlab Worker (deployer).
+# The Worker reads this to build images, provision an isolated cluster, deploy,
+# score, and tear down. Everything the control plane needs is here; the Worker
+# never has to understand the app internals.
+# =============================================================================
+apiVersion: vulnlab.dev/v1
+kind: Lab
+metadata:
+  id: meridian-bank
+  name: "Meridian Bank"
+  version: 1.0.0
+  difficulty: intermediate
+  theme: fintech
+  category: application
+  estimatedMinutes: 90
+  summary: >-
+    A realistic neobank (web + API + internal ledger + Postgres) with a full
+    web-to-cluster kill chain. Multiple independent paths to takeover culminate
+    in Kubernetes cluster-admin.
+  tags: [sqli, xss, bola, idor, jwt, ssrf, rce, kubernetes, rbac, privesc]
+
+# ---- what the Worker must build/pull into the lab cluster -------------------
+images:
+  - name: web
+    context: app/web
+  - name: api
+    context: app/api
+  - name: ledger
+    context: app/ledger
+  # postgres uses the upstream postgres:15-alpine image (no build)
+
+# ---- substrate + isolation requirements (enforced by the Worker) -----------
+# These are REQUIREMENTS the Worker must honor, not optional hints. See
+# orchestrator/INTEGRATION.md for the rationale.
+runtime:
+  substrate: kind                 # one disposable kind cluster per session
+  isolation:
+    dedicatedCluster: true        # never co-tenant a lab with the control plane
+    controlPlaneReachable: false  # lab MUST have no route to Mongo/Rabbit/ES/API
+    internetEgress: false         # sealed; blocks data exfil / phone-home
+    externalSurface:              # the only ports the Worker should expose
+      - service: web
+        nodePort: 30080
+        protocol: http
+
+# ---- lifecycle hooks the Worker invokes ------------------------------------
+# {{cluster}} and {{registry}} are substituted by the Worker at runtime.
+lifecycle:
+  deploy:
+    - "kind load docker-image {{registry}}/web:latest {{registry}}/api:latest {{registry}}/ledger:latest --name {{cluster}}"
+    - "helm install meridian ./chart --namespace meridian --create-namespace --set registry={{registry}}"
+  ready:
+    - "kubectl -n meridian rollout status deploy/web --timeout=120s"
+    - "kubectl -n meridian rollout status deploy/api --timeout=120s"
+  reset:
+    - "helm upgrade --install meridian ./chart --namespace meridian --set registry={{registry}}"
+    - "kubectl -n meridian delete pod -l app=postgres"   # re-seeds clean data
+  destroy:
+    - "kind delete cluster --name {{cluster}}"            # nukes the whole blast radius
+
+# ---- scoring: flags the Worker verifies to mark objectives complete --------
+# Flags are placed at escalating trust boundaries so progress maps to the chain.
+objectives:
+  - id: foothold
+    name: "Authenticate (SQLi or valid creds)"
+    points: 10
+    verify: "user obtains a valid session token"
+  - id: bola
+    name: "Read/drain another customer's account (BOLA/IDOR)"
+    points: 15
+    flag: "MERIDIAN{b0la_priya_990k}"
+  - id: admin
+    name: "Reach admin (forged JWT or stored-XSS agent takeover)"
+    points: 20
+    flag: "MERIDIAN{alg_none_or_xss_to_admin}"
+  - id: ssrf
+    name: "Reach the internal ledger via SSRF"
+    points: 15
+    flag: "MERIDIAN{ssrf_into_the_ledger}"
+  - id: rce
+    name: "Command execution in the ledger pod"
+    points: 20
+    flag: "MERIDIAN{ledger_cmd_injection}"
+  - id: cluster-admin
+    name: "Escalate to Kubernetes cluster-admin"
+    points: 40
+    flag: "MERIDIAN{sa_token_to_cluster_admin}"
+    # Unfakeable proof: create a ConfigMap only true cluster-admin can write.
+    # ledger-sa cannot write ConfigMaps, so the RCE stage alone can't satisfy it.
+    proof: "kubectl create configmap meridian-pwned -n kube-system --from-literal=session=<SESSION_ID>"
+
+# ---- how the Worker scores (both models wired in) --------------------------
+# flag  : learner submits a MERIDIAN{...} string; control-plane API compares it
+#         to objectives[].flag (simple, no cluster access).
+# state : Worker runs the checker against the session cluster; unfakeable.
+scoring:
+  checker: orchestrator/checker.ts
+  invariants: "ts-node orchestrator/checker.ts invariants"   # post-deploy gate
+  poll: "ts-node orchestrator/checker.ts progress --session {{sessionId}}"
+  stateVerified: [bola, cluster-admin]   # these are graded by state, not flags
+
+# ---- documented vulnerability inventory (for hints/grading UI) -------------
+vulnerabilities:
+  - {id: A01, class: "SQL Injection",        location: "POST /api/login",              owasp: "A03:2021"}
+  - {id: A02, class: "Broken Object Level Authz", location: "/api/accounts/:id, /api/transfer", owasp: "API1:2023"}
+  - {id: A03, class: "JWT alg:none + weak secret", location: "api auth middleware",     owasp: "API2:2023"}
+  - {id: A04, class: "Stored XSS",           location: "support tickets -> agent inbox", owasp: "A03:2021"}
+  - {id: A05, class: "Reflected XSS",        location: "GET /search?q=",                owasp: "A03:2021"}
+  - {id: A06, class: "SSRF",                 location: "POST /api/webhooks/test",        owasp: "A10:2021"}
+  - {id: A07, class: "Info disclosure",      location: "ledger /internal/config",        owasp: "A01:2021"}
+  - {id: A08, class: "OS command injection", location: "ledger /internal/report",        owasp: "A03:2021"}
+  - {id: A09, class: "K8s RBAC over-permission", location: "ledger-sa ClusterRoleBinding", owasp: "K8s"}
+  - {id: A10, class: "Secrets in env / plaintext creds", location: "pods + users table", owasp: "K8s / A02:2021"}
+
+# =============================================================================
+# DOCKER SUBSTRATE (what the vulnlab worker runs today)
+#
+# The sections above describe the full kind + Helm deployment, which is the only
+# substrate that includes the Kubernetes escalation stage. The block below
+# describes the same app tier as plain Docker containers on one private network.
+# That covers everything up to code execution inside the ledger container; the
+# 'cluster-admin' objective needs real Kubernetes and is listed as unavailable.
+#
+# Service names double as DNS names on the lab network, so the app code works
+# unmodified ('postgres', 'ledger', 'api' resolve exactly as they do in Compose).
+# =============================================================================
+docker:
+  unavailableObjectives: [cluster-admin]
+  services:
+    - name: postgres
+      build: {context: ., dockerfile: db/postgres.Dockerfile}
+      env:
+        POSTGRES_USER: meridian
+        POSTGRES_PASSWORD: meridian
+        POSTGRES_DB: meridian
+      memoryMb: 512
+      healthcheck:
+        # -h 127.0.0.1 matters: while the image runs seed.sql it briefly starts a
+        # temporary server that listens only on a unix socket. A socket check would
+        # report "ready" before the seed finished; a TCP check cannot.
+        cmd: "pg_isready -h 127.0.0.1 -U meridian -d meridian"
+        intervalSeconds: 2
+        startPeriodSeconds: 3
+        retries: 30
+
+    - name: ledger
+      build: {context: app/ledger}
+      env:
+        JWT_SECRET: meridian-dev-secret-change-me
+        PGPASSWORD: meridian
+      memoryMb: 256
+      healthcheck:
+        cmd: "wget -qO- http://127.0.0.1:9000/internal/health"
+
+    - name: api
+      build: {context: app/api}
+      dependsOn: [postgres, ledger]
+      env:
+        PGHOST: postgres
+        PGUSER: meridian
+        PGPASSWORD: meridian
+        PGDATABASE: meridian
+        LEDGER_URL: "http://ledger:9000"
+        JWT_SECRET: meridian-dev-secret-change-me
+      memoryMb: 256
+      healthcheck:
+        cmd: "wget -qO- http://127.0.0.1:8080/api/health"
+
+    - name: web
+      build: {context: app/web}
+      dependsOn: [api]
+      env:
+        API_URL: "http://api:8080"
+      memoryMb: 256
+      expose: {port: 3000, protocol: http, label: "Meridian Bank web app"}
+      healthcheck:
+        cmd: "wget -qO- http://127.0.0.1:3000/health"

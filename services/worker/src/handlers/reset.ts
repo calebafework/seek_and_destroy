@@ -1,13 +1,12 @@
-import Dockerode from "dockerode"
 import { Lab } from "../lab.model"
 import { logger } from "../logger"
 import { JobMessage } from "@vulnlab/shared"
-import { deployContainer } from "../docker/deployContainer"
+import { errorMessage, markFailed, provisionLab, resourcesOf, teardownLab } from "../docker/labRuntime"
 
 export async function handleReset(message: JobMessage): Promise<void> {
     const lab = await Lab.findByIdAndUpdate(
         message.labId,
-        { status: 'RESETTING' },
+        { status: 'RESETTING', failureReason: null },
         { new: true }
     )
 
@@ -16,34 +15,16 @@ export async function handleReset(message: JobMessage): Promise<void> {
         return
     }
 
-    const docker = new Dockerode({ host: 'host.docker.internal', port: 2375 })
-
+    // A reset is "destroy everything, then deploy again". Removing the old
+    // containers (and their volumes) is what restores a clean, re-seeded lab.
     try {
-        if (lab.containerId) {
-            try {
-                const container = docker.getContainer(lab.containerId)
-                await container.stop()
-                await container.remove()
-                logger.info({ labId: message.labId, msg: 'Old container removed' })
-            } catch (err) {
-                logger.warn({ labId: message.labId, err, msg: 'Old container already gone, continuing' })
-            }
-        }
-
-        if (lab.networkId) {
-            try {
-                const network = docker.getNetwork(lab.networkId)
-                await network.remove()
-                logger.info({ labId: message.labId, msg: 'Old network removed' })
-            } catch (err) {
-                logger.warn({ labId: message.labId, err, msg: 'Old network already gone, continuing' })
-            }
-        }
-
-        await deployContainer(message, docker)
-
+        await teardownLab(message.labId, resourcesOf(lab))
+        logger.info({ labId: message.labId, msg: 'Old lab removed' })
     } catch (err) {
-        logger.error({ labId: message.labId, err, msg: 'Reset failed' })
-        await Lab.findByIdAndUpdate(message.labId, { status: 'FAILED' })
+        logger.error({ labId: message.labId, err, msg: 'Reset failed during teardown' })
+        await markFailed(message.labId, errorMessage(err))
+        return
     }
+
+    await provisionLab(message.labId, lab.scenarioId)
 }

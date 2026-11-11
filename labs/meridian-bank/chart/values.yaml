@@ -1,0 +1,17 @@
+# Image registry/tag are injected by the Worker after it builds/pulls the
+# lab images into the ephemeral kind cluster.
+registry: meridian-lab
+tag: latest
+imagePullPolicy: IfNotPresent
+
+namespace: meridian
+
+web:
+  nodePort: 30080   # the ONLY externally reachable surface
+
+# Intentionally weak, shared across services so reading one secret unlocks more.
+secrets:
+  jwtSecret: meridian-dev-secret-change-me
+  pgUser: meridian
+  pgPassword: meridian
+  pgDatabase: meridian

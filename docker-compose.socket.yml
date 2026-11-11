@@ -1,0 +1,13 @@
+# Override for Linux / native Docker: talk to the Docker daemon through its unix
+# socket instead of Docker Desktop's TCP port.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.socket.yml up --build
+#
+# Tradeoff: access to the Docker socket is root-equivalent on the host. Only the
+# worker gets it (never a lab container), and it only runs code from this repo.
+services:
+  worker:
+    environment:
+      VULNLAB_DOCKER_HOST: unix:///var/run/docker.sock
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock

@@ -4,6 +4,7 @@ export type LabStatus =
   | 'DEPLOYING'
   | 'RUNNING'
   | 'RESETTING'
+  | 'DESTROYING'
   | 'DESTROYED'
   | 'FAILED'
 
@@ -19,8 +20,6 @@ export interface JobMessage {
   timestamp: string
 }
 
-export type ScenarioCategory =
-  | 'api-security'
-  | 'kubernetes'
-  | 'cloud-infrastructure'
-  | 'application'
+// Lab manifest schema, loader and the public lab summary shape.
+// (Also defines ScenarioCategory.)
+export * from './labManifest'
