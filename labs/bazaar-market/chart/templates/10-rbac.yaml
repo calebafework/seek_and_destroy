@@ -1,0 +1,54 @@
+# --- PER-PATH KUBERNETES PRIVILEGE MISCONFIGURATIONS ---
+# Each foothold lands with a different over-permissioned ServiceAccount, so the
+# escalation route differs by path (and the lab teaches three RBAC lessons).
+
+# Path A landing: storefront pod. SSTI->RCE gives a shell as this SA.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: storefront-sa, namespace: {{ .Values.namespace }}}
+automountServiceAccountToken: true     # VULN: token auto-mounted into an RCE-prone pod
+---
+# Path B landing: the leaked kubeconfig in the public bucket carries THIS SA's token.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: pathb-sa, namespace: {{ .Values.namespace }}}
+automountServiceAccountToken: true
+---
+# Path C: vendor-api. Reaches the crown jewel via SSRF to payments, so it needs
+# no cluster rights - token NOT mounted (contrast, and least-privilege done right
+# in one place to keep learners honest).
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: vendor-sa, namespace: {{ .Values.namespace }}}
+automountServiceAccountToken: false
+---
+# Path A role: shell -> read the crown-jewel secret directly, and create/exec pods
+# to schedule a privileged pod and break out to the node (write-proof escalation).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: bazaar-patha}
+rules:
+  - {apiGroups: [""], resources: ["secrets"], verbs: ["get", "list"]}
+  - {apiGroups: [""], resources: ["pods", "pods/exec"], verbs: ["get", "list", "create", "delete"]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: bazaar-patha}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: bazaar-patha}
+subjects: [{kind: ServiceAccount, name: storefront-sa, namespace: {{ .Values.namespace }}}]
+---
+# Path B role: cluster-wide secret read (crown jewel) + TokenRequest abuse
+# (mint a token for a privileged SA) + pod create.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: bazaar-pathb}
+rules:
+  - {apiGroups: [""], resources: ["secrets"], verbs: ["get", "list", "watch"]}
+  - {apiGroups: [""], resources: ["serviceaccounts", "serviceaccounts/token"], verbs: ["get", "list", "create"]}
+  - {apiGroups: [""], resources: ["pods"], verbs: ["get", "list", "create"]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: bazaar-pathb}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: bazaar-pathb}
+subjects: [{kind: ServiceAccount, name: pathb-sa, namespace: {{ .Values.namespace }}}]

@@ -1,0 +1,67 @@
+# --- ISOLATION (same model as lab 1) ---
+# Primary boundary is the per-session kind cluster. These policies deny by
+# default and reopen only the intra-cluster hops the three chains need. No
+# internet egress, no path to the control plane.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: {{ .Values.namespace }}}
+spec: {podSelector: {}, policyTypes: [Ingress, Egress]}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-dns, namespace: {{ .Values.namespace }}}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to: [{namespaceSelector: {}}]
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+---
+# Internet-facing entry points (NodePort): storefront, vendor-api, minio.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: entrypoints, namespace: {{ .Values.namespace }}}
+spec:
+  podSelector: {matchExpressions: [{key: app, operator: In, values: [storefront, vendor-api, minio]}]}
+  policyTypes: [Ingress]
+  ingress: [{}]
+---
+# vendor-api -> payments (Path C SSRF target) and -> kube API.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: vendor-egress, namespace: {{ .Values.namespace }}}
+spec:
+  podSelector: {matchLabels: {app: vendor-api}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: payments}}}]
+      ports: [{protocol: TCP, port: 7000}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: default}}}]
+      ports: [{protocol: TCP, port: 443}]
+---
+# storefront (Path A RCE pod) and seed/pathb pods need the kube API to escalate.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: landing-egress, namespace: {{ .Values.namespace }}}
+spec:
+  podSelector: {matchExpressions: [{key: app, operator: In, values: [storefront, assets-seed]}]}
+  policyTypes: [Egress]
+  egress:
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: default}}}]
+      ports: [{protocol: TCP, port: 443}]
+    - to: [{podSelector: {matchLabels: {app: payments}}}]
+      ports: [{protocol: TCP, port: 7000}]
+    - to: [{podSelector: {matchLabels: {app: minio}}}]
+      ports: [{protocol: TCP, port: 9000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: payments-ingress, namespace: {{ .Values.namespace }}}
+spec:
+  podSelector: {matchLabels: {app: payments}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - {podSelector: {matchLabels: {app: vendor-api}}}
+        - {podSelector: {matchLabels: {app: storefront}}}
+      ports: [{protocol: TCP, port: 7000}]

@@ -1,0 +1,18 @@
+registry: bazaar-lab
+tag: latest
+imagePullPolicy: IfNotPresent
+namespace: bazaar
+
+nodePorts:
+  storefront: 30080   # Path A surface (SSTI)
+  vendorApi:  30081   # Path C surface (GraphQL)
+  assets:     30082   # Path B surface (MinIO)
+
+# The crown jewel. Fake value, realistic shape.
+secrets:
+  stripeLiveKey: "sk_live_bazaar_51Hc0nSpOoF3dKjQ9zXr"
+
+minio:
+  rootUser: bazaaradmin
+  rootPassword: bazaaradmin123
+  bucket: bazaar-assets

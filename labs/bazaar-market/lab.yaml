@@ -1,0 +1,161 @@
+# =============================================================================
+# lab.yaml - Bazaar marketplace, lab 2 (breadth template). Same contract as
+# lab 1 so the Worker deploys it identically. Services are built and validated.
+# =============================================================================
+apiVersion: vulnlab.dev/v1
+kind: Lab
+metadata:
+  id: bazaar-market
+  name: "Bazaar"
+  version: 1.0.0
+  difficulty: intermediate
+  theme: marketplace
+  category: application
+  shape: parallel          # vs. meridian-bank's `linear`
+  estimatedMinutes: 120
+  summary: >-
+    A multi-tenant marketplace with three independent footholds (SSTI, exposed
+    object store, GraphQL mass assignment), any one of which reaches the same
+    crown jewel: the payments service API keys and Kubernetes cluster-admin.
+  tags: [ssti, rce, graphql, mass-assignment, ssrf, object-storage, supply-chain,
+          registry, kubernetes, rbac, privesc]
+
+# Only these 3 are built from source; MinIO and the internal registry use
+# upstream images (minio/minio, registry:2) pulled/loaded by the Worker.
+images:
+  - {name: storefront, context: app/storefront}   # Path A (SSTI)
+  - {name: vendor-api, context: app/vendor-api}    # Path C (GraphQL)
+  - {name: payments,   context: app/payments}      # crown jewel
+upstreamImages:
+  - minio/minio:RELEASE.2024-01-16T16-07-38Z
+  - minio/mc:RELEASE.2024-01-13T08-44-48Z
+  - registry:2.8.3
+
+# Reused verbatim from lab 1 - the isolation guarantees are identical.
+runtime:
+  substrate: kind
+  isolation:
+    dedicatedCluster: true
+    controlPlaneReachable: false
+    internetEgress: false
+    externalSurface:
+      - {service: storefront, nodePort: 30080, protocol: http}  # Path A surface
+      - {service: vendor-api, nodePort: 30081, protocol: http}  # Path C surface
+      - {service: assets,     nodePort: 30082, protocol: http}  # Path B surface
+
+lifecycle:
+  deploy:
+    - "kind load docker-image {{registry}}/storefront:latest {{registry}}/vendor-api:latest {{registry}}/payments:latest --name {{cluster}}"
+    - "helm install bazaar ./chart --namespace bazaar --create-namespace --set registry={{registry}}"
+  ready:
+    - "kubectl -n bazaar rollout status deploy/storefront --timeout=120s"
+    - "kubectl -n bazaar rollout status deploy/vendor-api --timeout=120s"
+    - "kubectl -n bazaar rollout status deploy/payments --timeout=120s"
+    - "kubectl -n bazaar rollout status deploy/minio --timeout=120s"
+    - "kubectl -n bazaar wait --for=condition=complete job/assets-seed --timeout=120s"
+  reset:
+    - "helm upgrade --install bazaar ./chart --namespace bazaar --set registry={{registry}}"
+  destroy:
+    - "kind delete cluster --name {{cluster}}"
+
+# Any ONE foothold + the two convergence objectives completes the lab.
+objectives:
+  # --- independent footholds (score whichever path you take) ---
+  - {id: foothold-a, name: "Path A: RCE via store-theme SSTI",        points: 25, flag: "BAZAAR{ssti_store_theme_rce}"}
+  - {id: foothold-b, name: "Path B: creds from public asset bucket",  points: 25, flag: "BAZAAR{public_bucket_deploy_token}"}
+  - {id: foothold-c, name: "Path C: platform-admin via mass assignment", points: 25, flag: "BAZAAR{graphql_mass_assignment_admin}"}
+  # --- shared convergence (state-verified, unfakeable) ---
+  # crown-jewel is scored by FLAG submission: the leaked key value IS the proof
+  # (reachable from every path without cluster-admin), so there is nothing to
+  # state-poll. Submit the sk_live_... value; the control-plane compares it to
+  # the payments Secret.
+  - id: crown-jewel
+    name: "Exfiltrate the payments API keys"
+    points: 30
+    flag: "BAZAAR{payments_live_key_leaked}"
+  - id: cluster-admin
+    name: "Escalate to Kubernetes cluster-admin (write-proof)"
+    points: 40
+    proof: "kubectl create configmap bazaar-pwned -n kube-system --from-literal=session=<SESSION_ID>"
+
+scoring:
+  checker: orchestrator/checker.ts
+  invariants: "ts-node orchestrator/checker.ts invariants"   # asserts all 3 paths exploitable
+  poll: "ts-node orchestrator/checker.ts progress --session {{sessionId}}"
+  stateVerified: [cluster-admin]   # crown-jewel is flag-based; cluster-admin is state-polled
+  # Completion rule: (any foothold-*) AND crown-jewel  [cluster-admin = mastery bonus]
+  completion: "count(foothold-*) >= 1 AND crown-jewel"
+
+vulnerabilities:
+  - {id: B01, path: A, class: "Server-Side Template Injection", location: "storefront theme render", owasp: "A03:2021"}
+  - {id: B02, path: B, class: "Public object-store listing",    location: "assets/MinIO bucket policy", owasp: "A05:2021"}
+  - {id: B03, path: B, class: "Leaked CI deploy token",         location: "artifact in bucket",         owasp: "A07:2021 / supply-chain"}
+  - {id: B04, path: B, class: "Unauthenticated registry push",  location: "internal registry",          owasp: "K8s / supply-chain"}
+  - {id: B05, path: C, class: "GraphQL introspection enabled",  location: "vendor-api",                 owasp: "API8:2023"}
+  - {id: B06, path: C, class: "Mass assignment (role field)",   location: "updateProfile mutation",     owasp: "API3:2023"}
+  - {id: B07, path: C, class: "SSRF / command exec",            location: "admin diagnostics resolver", owasp: "A10:2021"}
+  - {id: B08, all,     class: "Over-permissioned SAs / secrets", location: "per-path landing pods",     owasp: "K8s"}
+  - {id: B09, all,     class: "No Pod Security admission",       location: "cluster",                    owasp: "K8s"}
+  - {id: B10, all,     class: "Crown-jewel secret cluster-readable", location: "payments Secret",        owasp: "K8s / A02:2021"}
+
+# =============================================================================
+# DOCKER SUBSTRATE (what the vulnlab worker runs today)
+#
+# Same app tier as the Helm chart, as plain containers on one private network.
+# Differences from the Kubernetes version:
+#   - cluster-admin is unavailable (no cluster).
+#   - Path B leaks only the CI .env (flag + registry pointer). The kubeconfig it
+#     also leaks on Kubernetes is meaningless without a cluster, so it is omitted.
+#     That means Path B reaches foothold-b but, unlike on Kubernetes, cannot reach
+#     the payments key by itself; the crown jewel is reachable from Paths A and C.
+#   - MinIO seeds itself (see docker/minio.Dockerfile) instead of using a Job.
+#
+# storefront is listed first so its URL is the lab's main link.
+# =============================================================================
+docker:
+  unavailableObjectives: [cluster-admin]
+  services:
+    - name: storefront
+      build: {context: app/storefront}
+      memoryMb: 256
+      expose: {port: 3000, protocol: http, label: "Storefront (Path A)"}
+      healthcheck:
+        cmd: "wget -qO- http://127.0.0.1:3000/health"
+
+    - name: vendor-api
+      build: {context: app/vendor-api}
+      dependsOn: [payments]
+      env:
+        PAYMENTS_URL: "http://payments:7000"
+      memoryMb: 256
+      expose: {port: 8080, protocol: http, label: "Vendor GraphQL API (Path C)"}
+      healthcheck:
+        cmd: "wget -qO- http://127.0.0.1:8080/health"
+
+    - name: payments
+      build: {context: app/payments}
+      env:
+        STRIPE_LIVE_KEY: "sk_live_bazaar_51Hc0nSpOoF3dKjQ9zXr"
+      memoryMb: 128
+      healthcheck:
+        cmd: "wget -qO- http://127.0.0.1:7000/internal/health"
+
+    - name: registry
+      image: registry:2.8.3
+      env:
+        REGISTRY_STORAGE_DELETE_ENABLED: "true"
+      memoryMb: 256
+      healthcheck:
+        cmd: "wget -q --spider http://127.0.0.1:5000/v2/"
+
+    - name: assets
+      build: {context: ., dockerfile: docker/minio.Dockerfile}
+      env:
+        MINIO_ROOT_USER: bazaaradmin
+        MINIO_ROOT_PASSWORD: bazaaradmin123
+        BUCKET: bazaar-assets
+      memoryMb: 512
+      expose: {port: 9000, protocol: http, label: "Assets bucket (Path B)"}
+      healthcheck:
+        cmd: "test -f /tmp/seeded"
+        retries: 90

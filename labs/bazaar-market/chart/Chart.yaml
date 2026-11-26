@@ -1,0 +1,11 @@
+apiVersion: v2
+name: bazaar-lab
+description: >-
+  Bazaar - an intentionally vulnerable multi-tenant marketplace for pentest
+  training. Three independent footholds (SSTI, exposed object store, GraphQL
+  mass assignment) converge on one crown jewel (payments API keys) and
+  Kubernetes cluster-admin. Deploy into a disposable, isolated kind cluster ONLY.
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords: [security, training, ctf, vulnerable, kubernetes, marketplace]

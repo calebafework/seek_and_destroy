@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Values.namespace }}
+  labels: {lab: bazaar}
+---
+# CROWN JEWEL: the payments API key, held in a Secret that is cluster-readable by
+# the over-permissioned per-path landing SAs (that is the point).
+apiVersion: v1
+kind: Secret
+metadata:
+  name: payments-secrets
+  namespace: {{ .Values.namespace }}
+type: Opaque
+stringData:
+  STRIPE_LIVE_KEY: {{ .Values.secrets.stripeLiveKey | quote }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: minio-secrets
+  namespace: {{ .Values.namespace }}
+type: Opaque
+stringData:
+  MINIO_ROOT_USER: {{ .Values.minio.rootUser | quote }}
+  MINIO_ROOT_PASSWORD: {{ .Values.minio.rootPassword | quote }}

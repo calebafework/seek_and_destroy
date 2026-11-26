@@ -1,0 +1,38 @@
+# Internal image registry (Path B secondary surface). VULN: no authentication,
+# so anyone who reaches it in-cluster can push. The leaked .env points here. An
+# alternate escalation is to push a poisoned promo image (see WALKTHROUGH.md).
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: registry, namespace: {{ .Values.namespace }}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: registry}}
+  template:
+    metadata: {labels: {app: registry}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: registry
+          image: registry:2.8.3
+          ports: [{containerPort: 5000}]
+          env:
+            - {name: REGISTRY_STORAGE_DELETE_ENABLED, value: "true"}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: registry, namespace: {{ .Values.namespace }}}
+spec:
+  selector: {app: registry}
+  ports: [{port: 5000, targetPort: 5000}]
+---
+# Allow the seed and landing pods to reach the registry (internal only).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: registry-ingress, namespace: {{ .Values.namespace }}}
+spec:
+  podSelector: {matchLabels: {app: registry}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - {podSelector: {matchExpressions: [{key: app, operator: In, values: [assets-seed, storefront, vendor-api]}]}}
+      ports: [{protocol: TCP, port: 5000}]
