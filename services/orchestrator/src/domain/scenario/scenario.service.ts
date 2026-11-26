@@ -1,4 +1,4 @@
-import { LabSummary, listLabs, loadLab, toSummary } from '@vulnlab/shared'
+import { LabSummary, listLabs, loadLab, loadWalkthrough, toSummary, Walkthrough, WalkthroughError } from '@vulnlab/shared'
 import { config } from '../../config'
 import { logger } from '../../logger'
 
@@ -30,4 +30,12 @@ export function requireDeployableScenario(id: string): LabSummary {
         throw new ScenarioNotDeployableError(scenario.unavailableReason ?? `lab '${id}' cannot be deployed`)
     }
     return scenario
+}
+
+/** Throws LabError if the lab itself does not exist; WalkthroughError if it has none yet. */
+export function getWalkthrough(id: string): Walkthrough {
+    // loadLab() first, so an unknown lab id reports "no such lab" rather than
+    // "no walkthrough.yaml yet" (that would leak which ids are real labs).
+    loadLab(config.LABS_DIR, id)
+    return loadWalkthrough(config.LABS_DIR, id)
 }

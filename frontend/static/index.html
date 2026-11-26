@@ -302,6 +302,22 @@
   .reason { margin-top: 10px; padding: 8px; border: 1px solid rgba(255,74,106,0.3); background: rgba(255,74,106,0.05); color: #d8a0aa; font-size: 8px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow-y: auto; }
   .si:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; }
   .le.info .lm { color: var(--text-dim); }
+
+  /* ---- objective walkthroughs ---- */
+  .oi-wrap { border: 1px solid rgba(140,190,220,0.1); }
+  .oi-wrap .oi { border: none; }
+  .oi-caret { color: var(--text-dim); margin-left: auto; padding-left: 8px; transition: transform 0.15s ease; }
+  .oi-caret.open { transform: rotate(90deg); color: var(--accent); }
+  .oi-panel { padding: 8px 14px 12px 36px; background: rgba(2,3,4,0.5); border-top: 1px solid rgba(140,190,220,0.08); display: flex; flex-direction: column; gap: 6px; }
+  .wt-item { font-size: 8px; line-height: 1.6; display: flex; gap: 8px; }
+  .wt-item .wt-label { color: var(--accent); white-space: nowrap; letter-spacing: 0.1em; }
+  .wt-item.hint .wt-label { color: var(--text-dim); }
+  .wt-item .wt-text { color: var(--text-primary); }
+  .wt-note { font-size: 8px; color: var(--text-dim); font-style: italic; }
+  .wt-next, .wt-reset { align-self: flex-start; background: transparent; border: 1px solid var(--panel-border); color: var(--text-dim); font-family: var(--mono); font-size: 8px; letter-spacing: 0.15em; padding: 5px 10px; cursor: pointer; margin-top: 2px; }
+  .wt-next:hover { border-color: var(--accent); color: var(--accent); }
+  .wt-reset { border-color: transparent; text-decoration: underline; padding-left: 0; }
+  .wt-reset:hover { color: var(--text-primary); }
 </style>
 </head>
 <body>
@@ -418,7 +434,11 @@
     let data = null;
     try { data = await res.json(); } catch (e) { /* no body */ }
     if (!res.ok) {
-      throw new Error((data && typeof data.error === 'string' && data.error) || 'HTTP ' + res.status);
+      // .status survives even when the server's error message does not mention
+      // the code (a 404 saying "no walkthrough.yaml yet" is still a 404).
+      const err = new Error((data && typeof data.error === 'string' && data.error) || 'HTTP ' + res.status);
+      err.status = res.status;
+      throw err;
     }
     return data;
   }
@@ -474,6 +494,8 @@
     (s.objectives || []).forEach((o) => {
       const key = 'sad.obj.' + s.id + '.' + o.id;
       const unavailable = !o.available;
+      const wrap = el('div', 'oi-wrap');
+
       const row = el('div', 'oi' + (unavailable ? ' dim' : ' click'));
       const box = el('div', 'oc');
       const done = !unavailable && lsGet(key) === '1';
@@ -484,14 +506,21 @@
       row.appendChild(box);
       row.appendChild(el('div', 'ot', label));
       if (!unavailable) {
-        row.addEventListener('click', () => {
+        // Checking off the objective and opening its walkthrough are separate
+        // actions, so clicking one never fights the other.
+        box.addEventListener('click', (e) => {
+          e.stopPropagation();
           const nowDone = !box.classList.contains('d');
           box.classList.toggle('d', nowDone);
           box.textContent = nowDone ? '\u2713' : '';
           lsSet(key, nowDone ? '1' : '0');
         });
+        const caret = el('span', 'oi-caret', '\u203a');
+        row.appendChild(caret);
+        row.addEventListener('click', () => toggleWalkthrough(wrap, caret, s.id, o.id));
       }
-      objectives.appendChild(row);
+      wrap.appendChild(row);
+      objectives.appendChild(wrap);
     });
   }
 
@@ -557,6 +586,91 @@
     renderCenter();
     renderRight();
     $('ac').textContent = Object.keys(labs).filter((k) => labs[k].status === 'RUNNING').length;
+  }
+
+  // ---- walkthroughs: hints then steps, one reveal at a time --------------
+  const walkthroughCache = {};   // scenarioId -> Walkthrough | 'none' | 'error'
+  const openWalkthroughs = new Set(); // scenarioId + ':' + objectiveId, currently expanded
+
+  function revealKey(sid, oid) { return 'sad.wt.' + sid + '.' + oid; }
+  function revealedCount(sid, oid) { return parseInt(lsGet(revealKey(sid, oid)) || '0', 10) || 0; }
+
+  async function toggleWalkthrough(wrap, caret, sid, oid) {
+    const openKey = sid + ':' + oid;
+    const panel = wrap.querySelector('.oi-panel');
+
+    if (panel) {
+      panel.remove();
+      caret.classList.remove('open');
+      openWalkthroughs.delete(openKey);
+      return;
+    }
+
+    caret.classList.add('open');
+    openWalkthroughs.add(openKey);
+    const holder = el('div', 'oi-panel');
+    wrap.appendChild(holder);
+    renderWalkthroughPanel(holder, sid, oid); // shows a loading state immediately
+
+    if (!(sid in walkthroughCache)) {
+      try {
+        walkthroughCache[sid] = await api('GET', '/scenarios/' + sid + '/walkthrough');
+      } catch (e) {
+        walkthroughCache[sid] = e.status === 404 ? 'none' : 'error';
+      }
+    }
+    // The user may have closed it again while the request was in flight.
+    if (openWalkthroughs.has(openKey)) renderWalkthroughPanel(holder, sid, oid);
+  }
+
+  function renderWalkthroughPanel(holder, sid, oid) {
+    clear(holder);
+    const wt = walkthroughCache[sid];
+
+    if (wt === undefined) { holder.appendChild(el('div', 'wt-note', 'loading\u2026')); return; }
+    if (wt === 'error') { holder.appendChild(el('div', 'wt-note', 'could not load the walkthrough')); return; }
+    if (wt === 'none') { holder.appendChild(el('div', 'wt-note', 'no walkthrough written for this lab yet')); return; }
+
+    const entry = wt.objectives.find((o) => o.id === oid);
+    if (!entry) { holder.appendChild(el('div', 'wt-note', 'no walkthrough for this objective yet')); return; }
+
+    // Hints first, in order, then steps, in order. One item is revealed per click,
+    // so someone stuck on this objective can still discover the rest on their own.
+    const items = entry.hints.map((text) => ({ kind: 'hint', text }))
+      .concat(entry.steps.map((s2) => ({ kind: 'step', text: s2.text })));
+    const shown = Math.min(revealedCount(sid, oid), items.length);
+
+    items.slice(0, shown).forEach((item, i) => {
+      const row = el('div', 'wt-item ' + item.kind);
+      row.appendChild(el('span', 'wt-label', item.kind === 'hint' ? 'Hint ' + (i + 1) : 'Step ' + (i + 1 - entry.hints.length)));
+      row.appendChild(el('span', 'wt-text', item.text));
+      holder.appendChild(row);
+    });
+
+    if (shown < items.length) {
+      const next = items[shown];
+      const btn = el('button', 'wt-next', next.kind === 'hint' ? 'SHOW HINT' : 'SHOW NEXT STEP');
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        lsSet(revealKey(sid, oid), String(shown + 1));
+        renderWalkthroughPanel(holder, sid, oid);
+      });
+      holder.appendChild(btn);
+    } else if (items.length) {
+      holder.appendChild(el('div', 'wt-note', 'that is everything for this objective'));
+    } else {
+      holder.appendChild(el('div', 'wt-note', 'no hints or steps written for this objective yet'));
+    }
+
+    if (shown > 0) {
+      const reset = el('button', 'wt-reset', 'HIDE ALL');
+      reset.addEventListener('click', (e) => {
+        e.stopPropagation();
+        lsSet(revealKey(sid, oid), '0');
+        renderWalkthroughPanel(holder, sid, oid);
+      });
+      holder.appendChild(reset);
+    }
   }
 
   function select(id) {

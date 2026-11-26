@@ -11,7 +11,8 @@ export const SCENARIO_CATEGORIES = [
   'api-security',
   'kubernetes',
   'cloud-infrastructure',
-  'application'
+  'application',
+  'llm'
 ] as const
 export type ScenarioCategory = (typeof SCENARIO_CATEGORIES)[number]
 
@@ -49,6 +50,17 @@ const HealthcheckSchema = z.object({
   retries: z.number().int().positive().default(30)
 })
 
+// Container hardening a lab can opt into. Everything defaults to "off", so labs
+// that do not mention these behave exactly as they always did.
+const AbsolutePath = z
+  .string()
+  .regex(/^\/[^\0]*$/, 'must be an absolute path')
+  .refine((p) => !p.split('/').includes('..'), { message: "must not contain '..'" })
+
+const CapabilityName = z.string().regex(/^[A-Z][A-Z0-9_]*$/, 'use an uppercase capability name such as ALL or NET_RAW')
+
+const ExtraHost = z.string().regex(/^[A-Za-z0-9.-]+:[A-Za-z0-9.:-]+$/, "use 'name:ip' or 'name:host-gateway'")
+
 const ServiceSchema = z
   .object({
     name: z.string().regex(LAB_ID_PATTERN, 'use lowercase letters, digits and dashes'),
@@ -70,6 +82,11 @@ const ServiceSchema = z
       })
       .optional(),
     healthcheck: HealthcheckSchema.optional(),
+    readOnlyRootfs: z.boolean().default(false),
+    tmpfs: z.array(AbsolutePath).default([]),
+    capDrop: z.array(CapabilityName).default([]),
+    noNewPrivileges: z.boolean().default(false),
+    extraHosts: z.array(ExtraHost).default([]),
     startTimeoutSeconds: z.number().int().positive().default(90)
   })
   .refine((s) => Boolean(s.image) !== Boolean(s.build), {

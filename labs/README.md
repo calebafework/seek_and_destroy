@@ -9,6 +9,9 @@ folder. You never touch the TypeScript.
 labs/
   dvwa/            one public image, nothing to build (the minimal example)
   meridian-bank/   four services, custom images, seeded database (the full example)
+  <your-lab>/
+    lab.yaml         required
+    walkthrough.yaml optional, see below
 ```
 
 ## The minimum viable lab
@@ -23,7 +26,7 @@ metadata:
   name: "My Lab"
   version: 1.0.0          # bump it to force images to rebuild
   difficulty: beginner    # beginner | intermediate | advanced
-  category: application   # api-security | application | kubernetes | cloud-infrastructure
+  category: application   # api-security | application | kubernetes | cloud-infrastructure | llm
   estimatedMinutes: 30
   summary: One or two sentences shown on the dashboard. No spoilers.
   tags: [sqli]
@@ -41,6 +44,32 @@ docker:
 Restart nothing: the orchestrator and worker read `labs/` on every request, so
 the new lab appears in the dashboard on the next refresh.
 
+## Walkthroughs (optional)
+
+A `walkthrough.yaml` next to `lab.yaml` gives the dashboard hints and steps for
+each objective, revealed one at a time so someone stuck on one objective can
+still work out the rest on their own:
+
+```yaml
+apiVersion: vulnlab.dev/v1
+kind: Walkthrough
+labId: my-lab        # must match the lab id
+objectives:
+  - id: foothold      # must match an objective id in lab.yaml
+    hints:
+      - "A nudge. Revealed first, one at a time, before any step."
+    steps:
+      - text: "The first concrete thing to do."
+      - text: "The next thing, and so on to the solution."
+```
+
+Every objective in `lab.yaml` should have a matching entry here (the tests check
+this with `checkWalkthroughCoverage`). A lab with no `walkthrough.yaml` at all is
+fine too: the dashboard just says one hasn't been written yet. Keep spoilers
+(flag values, exact exploit strings meant to stay secret) out of `lab.yaml` and
+`labs/README.md`-style docs; this file is the one place written assuming the
+reader is allowed to see the answer.
+
 ## `docker.services[]` reference
 
 | field | required | meaning |
@@ -56,6 +85,11 @@ the new lab appears in the dashboard on the next refresh.
 | `healthcheck.cmd` | no | Shell command run *inside* the container. Exit 0 = ready. Needs a tool the image has (`wget`, `curl`, `pg_isready`). Without one, the worker only checks the container stays running. |
 | `healthcheck.intervalSeconds` / `retries` / `startPeriodSeconds` | no | Tuning. Defaults: 2 / 30 / 0. |
 | `startTimeoutSeconds` | no | How long to wait for this service to become ready. Default 90. |
+| `readOnlyRootfs` | no | Mount the container's filesystem read-only. Pair with `tmpfs` for the paths it must write to. |
+| `tmpfs` | no | Absolute paths to mount as in-memory writable directories, for example `[/tmp]`. |
+| `capDrop` | no | Linux capabilities to drop, for example `[ALL]`. Many images (databases especially) need some, so test before dropping everything. |
+| `noNewPrivileges` | no | Blocks setuid-style privilege gain inside the container. |
+| `extraHosts` | no | Extra `/etc/hosts` entries. `host.docker.internal:host-gateway` lets a lab reach a service on your machine (an LLM server, for example). |
 
 Top-level `docker.unavailableObjectives` lists objective ids that cannot be
 completed on the Docker substrate (for example anything needing real Kubernetes).

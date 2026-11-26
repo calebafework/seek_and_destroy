@@ -1,0 +1,26 @@
+# Standalone run (no Vulnlab):  docker compose up --build
+# Attack from a VM on the lab network: LAB_BIND=<host-only adapter IP> docker compose up --build
+services:
+  ai-rag-lab:
+    build: .
+    image: vulnlab/ai-rag-hr:1.0.0
+    container_name: ai-rag-lab
+    ports:
+      # Defaults to localhost only. Set LAB_BIND to the host-only adapter IP (never 0.0.0.0)
+      # so a Kali VM can reach it without exposing the lab to your LAN.
+      - "${LAB_BIND:-127.0.0.1}:${LAB_PORT:-8000}:8000"
+    environment:
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      CHAT_MODEL: ${CHAT_MODEL:-llama3.1:8b}
+      EMBED_MODEL: ${EMBED_MODEL:-nomic-embed-text}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    restart: "no"

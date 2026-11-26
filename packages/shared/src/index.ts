@@ -23,3 +23,4 @@ export interface JobMessage {
 // Lab manifest schema, loader and the public lab summary shape.
 // (Also defines ScenarioCategory.)
 export * from './labManifest'
+export * from './walkthrough'

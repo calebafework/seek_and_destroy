@@ -86,7 +86,15 @@ async function createServiceContainer(
             // MemorySwap equal to Memory means "no swap": a hard cap.
             Memory: memory,
             MemorySwap: memory,
-            RestartPolicy: { Name: 'no' }
+            RestartPolicy: { Name: 'no' },
+            // Optional hardening a lab opts into in its manifest (all off by default).
+            ReadonlyRootfs: svc.readOnlyRootfs || undefined,
+            // A read-only root filesystem needs somewhere writable: in-memory tmpfs mounts.
+            Tmpfs: svc.tmpfs.length ? Object.fromEntries(svc.tmpfs.map((p) => [p, ''])) : undefined,
+            CapDrop: svc.capDrop.length ? svc.capDrop : undefined,
+            SecurityOpt: svc.noNewPrivileges ? ['no-new-privileges:true'] : undefined,
+            // For example 'host.docker.internal:host-gateway' to reach a service running on the host.
+            ExtraHosts: svc.extraHosts.length ? svc.extraHosts : undefined
         },
         // The alias is what makes `PGHOST=postgres` work: other containers on
         // this network resolve the short service name to this container.

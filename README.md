@@ -87,6 +87,7 @@ Included labs:
 | `dvwa` | The classic DVWA, one public image. The minimal example. |
 | `meridian-bank` | A four-service neobank (web, API, internal ledger, Postgres) with a multi-step attack chain. |
 | `bazaar-market` | A marketplace with three independent footholds (template injection, a public storage bucket, GraphQL mass assignment) that converge on one crown jewel. |
+| `rag-lab` | An internal HR chatbot backed by a document store and a local LLM, for practicing prompt injection and other LLM attacks. Needs [Ollama](https://ollama.com) running on the host (see the lab's `HANDOFF.md`). |
 
 ## Configuration
 

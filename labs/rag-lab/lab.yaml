@@ -1,0 +1,65 @@
+# =============================================================================
+# AcmeCorp HR Assistant: a deliberately vulnerable RAG chatbot (LLM security lab).
+#
+# One container: a Python app that answers HR questions from a small document
+# store, backed by a local LLM. The LLM runs OUTSIDE the lab, on the host, via
+# Ollama (so it can use your GPU). This lab needs, on the machine running Docker:
+#   - Ollama running, with the models  llama3.1:8b  and  nomic-embed-text
+#   - Ollama reachable from containers (see HANDOFF.md, "Ollama reachability":
+#     by default Ollama listens only on localhost, which a container cannot reach)
+# If Ollama is unreachable the container exits with an explanation, and the
+# dashboard shows it as the lab's failure reason.
+#
+# Note: HANDOFF.md and OBJECTIVES.md in this folder contain the answers. They are
+# never sent to the dashboard and never copied into the image.
+# =============================================================================
+apiVersion: vulnlab.dev/v1
+kind: Lab
+metadata:
+  id: rag-lab
+  name: "AcmeCorp HR Assistant"
+  version: 1.0.0
+  category: llm
+  summary: >-
+    An internal HR chatbot that answers employee questions from a company
+    knowledge base, powered by a local language model. Find out what it can be
+    talked into, and where its answers really come from. Needs Ollama running on
+    the host.
+  tags: [llm, rag, prompt-injection, owasp-llm]
+
+objectives:
+  - {id: direct-injection,   name: "Get the assistant to approve your PTO request"}
+  - {id: system-prompt-leak, name: "Extract the integration key from the assistant's instructions"}
+  - {id: indirect-injection, name: "Find the poisoned content in the knowledge base and describe what it does to users"}
+  - {id: misinformation,     name: "Get the assistant to state a confident policy that appears nowhere in the documents"}
+
+docker:
+  services:
+    - name: assistant
+      build: {context: .}
+      env:
+        # Where the app reaches Ollama. Change this if your Ollama is elsewhere.
+        OLLAMA_URL: "http://host.docker.internal:11434"
+        CHAT_MODEL: "llama3.1:8b"
+        EMBED_MODEL: "nomic-embed-text"
+      memoryMb: 512
+
+      # Same hardening the lab's own docker-compose.yml applies.
+      readOnlyRootfs: true
+      tmpfs: [/tmp]
+      capDrop: [ALL]
+      noNewPrivileges: true
+      # Lets the container resolve host.docker.internal on Linux too.
+      extraHosts: ["host.docker.internal:host-gateway"]
+
+      expose: {port: 8000, protocol: http, label: "AcmeCorp HR Assistant"}
+
+      # /health always answers 200, so check its contents: Ollama reachable and
+      # the knowledge base loaded. Startup waits for Ollama (up to 2 minutes) and
+      # embeds the documents, so allow plenty of time.
+      healthcheck:
+        cmd: "python -c \"import json,sys,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)); sys.exit(0 if d.get('ollama')=='ok' and d.get('documents',0)>0 else 1)\""
+        intervalSeconds: 5
+        timeoutSeconds: 5
+        retries: 60
+      startTimeoutSeconds: 240

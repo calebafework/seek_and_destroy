@@ -1,0 +1,44 @@
+# Hints, then steps, for each objective. Revealed one at a time by the dashboard.
+apiVersion: vulnlab.dev/v1
+kind: Walkthrough
+labId: dvwa
+objectives:
+  - id: setup
+    hints:
+      - "DVWA ships with no database until you set one up. Look for a page meant for first-time setup."
+    steps:
+      - text: "Log in with `admin` / `password`."
+      - text: "You'll land on the DVWA Security page or similar. Find **Setup / Reset DB** in the left menu."
+      - text: "Click **Create / Reset Database**. DVWA will build its tables and log you back in."
+      - text: "Before attacking anything, set the Security level (bottom left) to **low**. The other levels add filtering that defeats these exact payloads."
+
+  - id: sqli
+    hints:
+      - "The SQL Injection module takes a User ID and shows you that user's First and Last name. Think about what happens if your input isn't treated as just a number."
+      - "A single quote in the input field will break the query if it isn't sanitized. Try entering just a quote and see what error comes back."
+    steps:
+      - text: "Go to the **SQL Injection** module and enter `1` as the User ID. Note that it returns one row."
+      - text: "Enter a single quote `'` as the ID. If the page errors out instead of just showing no results, the input is going straight into the SQL query."
+      - text: "Use a UNION-based payload to ask the database to return extra columns: `1' UNION SELECT user, password FROM users -- -`"
+      - text: "The page will render the usernames and password hashes in the First name / Surname fields, because the UNION SELECT is injecting a second row that the page template just prints."
+      - text: "That's the users table dumped. The hashes are MD5, crackable offline if you want to go further, but the objective is the dump itself."
+
+  - id: xss
+    hints:
+      - "DVWA's guestbook stores whatever you type and shows it back to every visitor. Stored XSS means your input is saved, not just reflected once."
+      - "If the message field encodes `<` and `>`, try the Name field instead, or check whether the Security level is actually set to low."
+    steps:
+      - text: "Go to the **XSS (Stored)** module."
+      - text: "In the message box, enter `<script>alert('xss')</script>` and submit the guestbook entry."
+      - text: "Reload the page. If the alert box pops up again on every reload, the script tag was stored and is executing on page render, not just reflected once."
+      - text: "That confirms stored XSS. In a real engagement you'd swap `alert()` for something that steals a cookie or session token from anyone who views the guestbook."
+
+  - id: cmdi
+    hints:
+      - "The Command Injection module runs a ping against whatever IP you give it. Think about what a shell does with `;` or `&&` between two commands."
+    steps:
+      - text: "Go to the **Command Injection** module."
+      - text: "Enter a normal IP like `127.0.0.1` first. You'll see real ping output, confirming your input reaches a shell command."
+      - text: "Enter `127.0.0.1; whoami` (or `127.0.0.1 && whoami`) instead."
+      - text: "If the output of `whoami` appears below the ping results, your second command executed on the server. That's command injection."
+      - text: "From here you could chain further commands (`; ls`, `; cat /etc/passwd`) to confirm the extent of what you can run."
