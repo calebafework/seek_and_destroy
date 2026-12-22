@@ -32,7 +32,9 @@ semgrep-infra-gate:
 
 gitleaks-secrets-scan:
   stage: security
-  image: ghcr.io/gitleaks/gitleaks:latest
+  image:
+    name: ghcr.io/gitleaks/gitleaks:latest
+    entrypoint: [""]
   variables:
     GIT_DEPTH: "0"
   script:
