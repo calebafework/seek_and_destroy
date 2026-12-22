@@ -16,4 +16,5 @@ RUN npm run build -w @vulnlab/orchestrator
 
 WORKDIR /app/services/orchestrator
 
+USER node
 CMD ["node", "dist/server.js"]

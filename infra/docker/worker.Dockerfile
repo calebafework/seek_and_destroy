@@ -16,4 +16,5 @@ RUN npm run build -w @vulnlab/worker
 
 WORKDIR /app/services/worker
 
+USER node
 CMD ["node", "dist/consumer.js"]

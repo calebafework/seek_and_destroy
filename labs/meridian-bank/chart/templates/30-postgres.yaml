@@ -12,6 +12,7 @@ spec:
       containers:
         - name: postgres
           image: postgres:15-alpine
+          securityContext: {allowPrivilegeEscalation: false}
           ports: [{containerPort: 5432}]
           env:
             - {name: POSTGRES_USER, valueFrom: {secretKeyRef: {name: meridian-secrets, key: PGUSER}}}

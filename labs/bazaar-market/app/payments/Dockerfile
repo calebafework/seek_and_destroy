@@ -4,4 +4,5 @@ COPY package.json ./
 RUN npm install --omit=dev
 COPY server.js ./
 EXPOSE 7000
+USER node
 CMD ["node","server.js"]

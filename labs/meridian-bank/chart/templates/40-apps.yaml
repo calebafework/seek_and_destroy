@@ -12,6 +12,7 @@ spec:
         - name: ledger
           image: "{{ .Values.registry }}/ledger:{{ .Values.tag }}"
           imagePullPolicy: {{ .Values.imagePullPolicy }}
+          securityContext: {allowPrivilegeEscalation: false}
           ports: [{containerPort: 9000}]
           # VULN: secrets injected as plain env, dumped by /internal/config.
           envFrom: [{secretRef: {name: meridian-secrets}}]
@@ -37,6 +38,7 @@ spec:
         - name: api
           image: "{{ .Values.registry }}/api:{{ .Values.tag }}"
           imagePullPolicy: {{ .Values.imagePullPolicy }}
+          securityContext: {allowPrivilegeEscalation: false}
           ports: [{containerPort: 8080}]
           env:
             - {name: PGHOST, value: postgres}
@@ -64,6 +66,7 @@ spec:
         - name: web
           image: "{{ .Values.registry }}/web:{{ .Values.tag }}"
           imagePullPolicy: {{ .Values.imagePullPolicy }}
+          securityContext: {allowPrivilegeEscalation: false}
           ports: [{containerPort: 3000}]
           env: [{name: API_URL, value: "http://api:8080"}]
 ---
