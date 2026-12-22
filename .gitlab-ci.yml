@@ -1,0 +1,31 @@
+stages:
+  - security
+
+semgrep-infra-gate:
+  stage: security
+  image: python:3.12-slim
+  before_script:
+    - pip install --no-cache-dir semgrep
+  script:
+    - semgrep scan
+        --config p/owasp-top-ten
+        --config p/javascript
+        --config p/typescript
+        --config p/nodejs
+        --severity ERROR
+        --error
+        infra
+        labs/bazaar-market/app/payments/Dockerfile
+        labs/bazaar-market/app/storefront/Dockerfile
+        labs/bazaar-market/app/vendor-api/Dockerfile
+        labs/bazaar-market/docker/minio.Dockerfile
+        labs/bazaar-market/chart
+        labs/bazaar-market/.github
+        labs/meridian-bank/app/api/Dockerfile
+        labs/meridian-bank/app/ledger/Dockerfile
+        labs/meridian-bank/app/web/Dockerfile
+        labs/meridian-bank/chart
+        labs/meridian-bank/.github
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
