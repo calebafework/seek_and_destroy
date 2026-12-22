@@ -29,3 +29,15 @@ semgrep-infra-gate:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH == "main"'
+
+gitleaks-secrets-scan:
+  stage: security
+  image: ghcr.io/gitleaks/gitleaks:latest
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - gitleaks detect --source . --config .gitleaks.toml -v
+  allow_failure: true
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "main"'

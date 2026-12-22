@@ -1,0 +1,16 @@
+title = "vulnlab custom gitleaks rules"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "hardcoded-secret-fallback"
+description = "Hardcoded fallback literal for a secret-shaped env var (process.env.X || 'literal') — catches insecure 'change-me' style defaults"
+regex = '''process\.env\.[A-Z0-9_]*(SECRET|PASSWORD|TOKEN|PASSWD|PWD)[A-Z0-9_]*\s*\|\|\s*['"][^'"\n]{3,}['"]'''
+tags = ["secret", "fallback-default", "custom"]
+
+[[rules]]
+id = "demo-credentials-disclosed"
+description = "Demo/sample/test credentials disclosed as a plaintext username/password pair in UI copy"
+regex = '''(?i)(demo|sample|test)[^\n]{0,40}?:\s*(<code>)?\s*[A-Za-z0-9_.+-]{2,30}\s*/\s*[^\s<]{3,40}'''
+tags = ["credentials", "ui-disclosure", "custom"]
